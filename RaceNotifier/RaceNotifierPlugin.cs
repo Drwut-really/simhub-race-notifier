@@ -35,7 +35,7 @@ namespace RaceNotifier
 
         // Diagnostics surfaced as dashboard properties. Written on the data thread, read on
         // SimHub's property threads; strings and are only ever replaced wholesale.
-        private volatile string _lastTriggerFired = "none";
+        private volatile string _lastTriggerMatched = "none";
         private volatile string _lastSessionKind = "unknown";
 
         /// <summary>Latest telemetry snapshot used to resolve message variables like {flag}.</summary>
@@ -87,7 +87,7 @@ namespace RaceNotifier
             // Trigger diagnostics. On a sim rig there is no debugger, so these plus the log lines
             // are the whole story for "why did/didn't my automatic message send?".
             this.AttachDelegate("TriggerArmed", () => _triggers.IsArmed);
-            this.AttachDelegate("LastTriggerFired", () => _lastTriggerFired);
+            this.AttachDelegate("LastTriggerMatched", () => _lastTriggerMatched);
             this.AttachDelegate("SessionKind", () => _lastSessionKind);
             this.AttachDelegate("IRacingRawActive", () => _raw.IsAvailable);
 
@@ -212,7 +212,10 @@ namespace RaceNotifier
                 for (int i = 0; i < fired; i++)
                 {
                     int idx = _firedBuffer[i];
-                    _lastTriggerFired = DescribeTrigger(idx) + " -> msg " + idx;
+                    // This records that the trigger MATCHED. The dispatcher may still drop it (on
+                    // cooldown, no destination, master switch off) — pair this with LastSendStatus
+                    // and the log to tell "never triggered" apart from "triggered but not sent".
+                    _lastTriggerMatched = DescribeTrigger(idx) + " -> msg " + idx;
                     Dispatcher.FireByActionIndex(idx, "trigger", automatic: true);
                 }
             }

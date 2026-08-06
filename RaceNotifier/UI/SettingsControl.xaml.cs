@@ -676,7 +676,7 @@ namespace RaceNotifier.UI
             autoBody.Children.Add(RichLine(("Replays and spectating are muted by default — turn them on under ", false), ("General", true), (" if you want them.", false)));
             autoBody.Children.Add(RichLine(("New messages start as ", false), ("Race only", true), (". If you're testing in practice, tick ", false), ("Practice", true), (" or nothing will send.", false)));
             autoBody.Children.Add(RichLine(("The four ", false), ("(iRacing)", true), (" flags — caution and the 10/5/one-lap countdowns — have no equivalent in other sims and stay silent there. There is no ", false), ("red flag", true), (" in SimHub's portable telemetry.", false)));
-            autoBody.Children.Add(RichLine(("Troubleshooting: put ", false), ("TriggerArmed", true), (", ", false), ("SessionKind", true), (", ", false), ("LastTriggerFired", true), (" and ", false), ("IRacingRawActive", true), (" on a dashboard to see exactly what the plugin thinks is happening.", false)));
+            autoBody.Children.Add(RichLine(("Troubleshooting: put ", false), ("TriggerArmed", true), (", ", false), ("SessionKind", true), (", ", false), ("LastTriggerMatched", true), (" and ", false), ("IRacingRawActive", true), (" on a dashboard to see exactly what the plugin thinks is happening.", false)));
             HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
                 new TextBlock { Text = "Automatic messages — flags, pits, personal bests", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
                 autoBody, false)));

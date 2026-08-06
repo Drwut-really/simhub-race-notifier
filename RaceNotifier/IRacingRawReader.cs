@@ -81,20 +81,27 @@ namespace RaceNotifier
                     return false;
 
                 object rawFlags;
-                if (telemetry.TryGetValue(SessionFlagsKey, out rawFlags))
+                bool haveFlags = telemetry.TryGetValue(SessionFlagsKey, out rawFlags);
+                if (haveFlags)
                     extraFlagBits = MapFlags(ToUInt32(rawFlags));
 
                 object rawPit;
                 if (telemetry.TryGetValue(OnPitRoadKey, out rawPit) && rawPit is bool)
                     onPitRoad = ((bool)rawPit) ? 1 : 0;
 
+                // Only claim we attached if a value actually came back. Reporting "attached" for a
+                // DataSample whose telemetry has neither key would send you hunting the wrong
+                // problem when an iRacing-only flag trigger never fires.
+                if (!haveFlags && onPitRoad < 0)
+                    return false;
+
                 _attached = true;
                 if (!_loggedAttach)
                 {
                     _loggedAttach = true;
                     SimHub.Logging.Current.Info(
-                        "[RaceNotifier] iRacing raw telemetry attached (SessionFlags="
-                        + (rawFlags != null) + ", OnPitRoad=" + (onPitRoad >= 0)
+                        "[RaceNotifier] iRacing raw telemetry attached (SessionFlags=" + haveFlags
+                        + ", OnPitRoad=" + (onPitRoad >= 0)
                         + "). Caution and countdown flag triggers are available.");
                 }
                 return true;

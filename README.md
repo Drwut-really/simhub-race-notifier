@@ -157,7 +157,7 @@ Put these on a SimHub dashboard to see what Race Notifier thinks is happening:
 | --- | --- |
 | `RaceNotifierPlugin.TriggerArmed` | Whether the plugin has a reading to compare against yet. |
 | `RaceNotifierPlugin.SessionKind` | Which session bucket you are in: Practice, Qualifying, Race or Other. |
-| `RaceNotifierPlugin.LastTriggerFired` | What fired most recently, and which message it sent. |
+| `RaceNotifierPlugin.LastTriggerMatched` | The last trigger that matched, and which message it was for. It may still have been dropped afterwards — check `LastSendStatus` too. |
 | `RaceNotifierPlugin.IRacingRawActive` | Whether the iRacing-only flags are available. |
 
 `SimHub\Logs\SimHub.txt` also has a line for every fire, and for every send that was skipped and why.
@@ -191,7 +191,7 @@ The sender prefix from the **General** tab also applies to custom webhook messag
 - **Automatic messages on/off switch**: Silences every trigger without touching your button messages.
 - **Allow during replays / while spectating**: Both off by default.
 - **Automatic retry**: Race Notifier tries once more after a failed send.
-- **Dashboard properties**: `RaceNotifierPlugin.LastSendStatus`, `LastSendMessage`, `TriggerArmed`, `SessionKind`, `LastTriggerFired` and `IRacingRawActive`.
+- **Dashboard properties**: `RaceNotifierPlugin.LastSendStatus`, `LastSendMessage`, `TriggerArmed`, `SessionKind`, `LastTriggerMatched` and `IRacingRawActive`.
 - **Dashboard events**: `RaceNotifierPlugin.MessageSent` and `RaceNotifierPlugin.MessageFailed`. You can use these with SimHub sounds, LEDs, or dashboards.
 - **SimHub look and feel**: Race Notifier uses SimHub's native interface style.
 
