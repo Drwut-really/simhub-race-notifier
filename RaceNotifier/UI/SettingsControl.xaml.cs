@@ -551,11 +551,60 @@ namespace RaceNotifier.UI
             box.Unchecked += (s, e) => { set(false); sync(); Persist(); };
         }
 
-        /// <summary>One-line variables help built from the shared catalog (keeps UI and render in sync).</summary>
+        /// <summary>
+        /// Short pointer for the Messages tab. Only the token names — the full descriptions ran
+        /// together into an unreadable wall of text here, so the real table lives on the Help tab.
+        /// Still generated from the catalog so a new variable shows up automatically.
+        /// </summary>
         private static string VariableHelpText()
         {
-            var list = string.Join("; ", VariableCatalog.Entries.Select(e => "{" + e.Token + "} = " + e.Description));
-            return "Variables — " + list + ". Filled in live when the message sends.";
+            var tokens = string.Join("  ", VariableCatalog.Entries.Select(e => "{" + e.Token + "}"));
+            return "Variables — type " + tokens
+                 + " in a message and they're filled in live when it sends. "
+                 + "See the Help tab for what each one does, with examples.";
+        }
+
+        /// <summary>
+        /// Two-column variables table: token on the left, description on the right. Built from
+        /// VariableCatalog, so adding a variable adds a row here with no UI change.
+        /// </summary>
+        private static UIElement BuildVariablesTable()
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 8) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            int row = 0;
+            foreach (var entry in VariableCatalog.Entries)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                var token = new TextBlock
+                {
+                    Text = "{" + entry.Token + "}",
+                    FontFamily = new FontFamily("Consolas"),
+                    FontWeight = FontWeights.Bold,
+                    Margin = new Thickness(0, 2, 18, 2),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetRow(token, row);
+                Grid.SetColumn(token, 0);
+                grid.Children.Add(token);
+
+                var description = new TextBlock
+                {
+                    Text = entry.Description,
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = 0.85,
+                    Margin = new Thickness(0, 2, 0, 2)
+                };
+                Grid.SetRow(description, row);
+                Grid.SetColumn(description, 1);
+                grid.Children.Add(description);
+
+                row++;
+            }
+            return grid;
         }
 
         /// <summary>A TextBlock built from alternating (text, bold) segments — for readable help copy.</summary>
@@ -666,14 +715,23 @@ namespace RaceNotifier.UI
 
             // Variables example.
             var varsBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
+            varsBody.Children.Add(new TextBlock
+            {
+                Text = "Type any of these in a message. They're filled in live when it sends.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            varsBody.Children.Add(BuildVariablesTable());
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  Box now, flag {flag}", Margin = new Thickness(0, 0, 0, 2) });
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     Box now, flag Yellow   (\"none\" when clear)", Margin = new Thickness(0, 0, 0, 8) });
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  PB! {laptime} on lap {lap}, P{position}", Margin = new Thickness(0, 0, 0, 2) });
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     PB! 1:32.456 on lap 12, P4", Margin = new Thickness(0, 0, 0, 8) });
             varsBody.Children.Add(new TextBlock { Text = "{laptime} shows \"--\" until you complete a lap. Unknown variables are left exactly as you typed them.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            // Expanded by default: the Messages tab now points people here for the variable list,
+            // so landing on a collapsed card would be a dead end.
             HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
                 new TextBlock { Text = "Variables — {flag}, {lap}, {position}, {laptime}", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
-                varsBody, false)));
+                varsBody, true)));
 
             // Automatic messages example.
             var autoBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };

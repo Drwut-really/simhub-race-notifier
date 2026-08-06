@@ -17,6 +17,8 @@
             <styles:SHTabControl>
                         <styles:SHTabItem Header="Messages">
                             <StackPanel Margin="4">
+                                <!-- Just a pointer. The full variable list lives on the Help tab,
+                                     where it has room to be a readable table. -->
                                 <styles:SHInlineInfo x:Name="VariablesHelp" Margin="0,0,0,8" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                     <styles:SHButtonPrimary x:Name="AddMessageButton"
