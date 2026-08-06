@@ -1,0 +1,582 @@
+using System;
+using System.Collections.Generic;
+using RaceNotifier.Settings;
+using RaceNotifier.Telemetry;
+using Xunit;
+
+namespace RaceNotifier.Tests
+{
+    public class TriggerEngineTests
+    {
+        private readonly TriggerEngine _engine = new TriggerEngine();
+        private readonly List<int> _fired = new List<int>();
+
+        private static readonly Guid SessionA = new Guid("11111111-1111-1111-1111-111111111111");
+        private static readonly Guid SessionB = new Guid("22222222-2222-2222-2222-222222222222");
+
+        // ---------- helpers ----------
+
+        private static int Bits(params FlagKind[] flags)
+        {
+            int bits = 0;
+            foreach (var f in flags) bits |= 1 << (int)f;
+            return bits;
+        }
+
+        private static TriggerState State(
+            int flagBits = 0,
+            int inPitLane = 0,
+            string bestLap = null,
+            Guid session = default(Guid),
+            string sessionTypeName = "Race",
+            SessionKind sessionKind = SessionKind.Race,
+            bool isReplay = false,
+            bool isSpectating = false)
+        {
+            return new TriggerState(
+                true,
+                session == default(Guid) ? SessionA : session,
+                sessionTypeName,
+                sessionKind,
+                isReplay,
+                isSpectating,
+                flagBits,
+                inPitLane,
+                bestLap == null ? TimeSpan.Zero : TimeSpan.Parse(bestLap));
+        }
+
+        private static TriggerPlan Plan(params Preset[] presets)
+        {
+            var s = new RaceNotifierSettings { AutoMessagesEnabled = true };
+            foreach (var p in presets) s.Presets.Add(p);
+            return TriggerPlan.Build(s);
+        }
+
+        /// <summary>A rule that is allowed to fire in every session, so session filtering is opt-in per test.</summary>
+        private static Preset Rule(int actionIndex, TriggerKind kind, FlagKind flag = FlagKind.Yellow)
+        {
+            return new Preset
+            {
+                ActionIndex = actionIndex,
+                Enabled = true,
+                Trigger = kind,
+                TriggerFlag = flag,
+                FireInPractice = true,
+                FireInQualifying = true,
+                FireInRace = true,
+                FireInOther = true
+            };
+        }
+
+        private int Tick(TriggerState state, TriggerPlan plan)
+        {
+            return _engine.Evaluate(state, plan, _fired);
+        }
+
+        /// <summary>Takes the baseline sample so a test can start from a known armed state.</summary>
+        private void Arm(TriggerPlan plan, TriggerState baseline)
+        {
+            Assert.Equal(0, Tick(baseline, plan));
+        }
+
+        // ---------- arming: the first sample must never fire ----------
+
+        [Fact]
+        public void FirstSample_AlreadyInThePitLane_DoesNotFire()
+        {
+            // You load into your pit box, so IsInPitLane is ALREADY 1 on the very first sample.
+            // Announcing "entering pit" here is the single most obvious way this feature could
+            // embarrass you in front of your team.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+
+            Assert.Equal(0, Tick(State(inPitLane: 1), plan));
+        }
+
+        [Fact]
+        public void FirstSample_YellowAlreadyOut_DoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        [Fact]
+        public void FirstSample_BestLapAlreadySet_DoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        [Fact]
+        public void SecondSample_NothingChanged_FiresNothing()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit), Rule(2, TriggerKind.Flag));
+            Arm(plan, State());
+
+            Assert.Equal(0, Tick(State(), plan));
+        }
+
+        [Fact]
+        public void IsArmed_FollowsTheGameRunningState()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Assert.False(_engine.IsArmed);
+
+            Tick(State(), plan);
+            Assert.True(_engine.IsArmed);
+
+            Tick(TriggerState.Stopped, plan);
+            Assert.False(_engine.IsArmed);
+        }
+
+        [Fact]
+        public void GameStops_ThenRestartsMidPitLane_DoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0));
+
+            Tick(TriggerState.Stopped, plan);
+
+            Assert.Equal(0, Tick(State(inPitLane: 1), plan));
+        }
+
+        [Fact]
+        public void SessionIdChanges_NextSampleDoesNotFire_EvenWithALiveEdge()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State(session: SessionA, flagBits: 0));
+
+            Assert.Equal(0, Tick(State(session: SessionB, flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        [Fact]
+        public void SessionTypeNameChanges_NextSampleDoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State(sessionTypeName: "Practice", sessionKind: SessionKind.Practice));
+
+            Assert.Equal(0, Tick(
+                State(sessionTypeName: "Race", flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        [Fact]
+        public void Reset_MakesTheNextSampleABaselineAgain()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+
+            _engine.Reset();
+
+            Assert.False(_engine.IsArmed);
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        // ---------- flags ----------
+
+        [Fact]
+        public void Yellow_RisesFromZero_Fires()
+        {
+            var plan = Plan(Rule(3, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+
+            Assert.Equal(1, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+            Assert.Equal(3, _fired[0]);
+        }
+
+        [Fact]
+        public void Yellow_StaysOut_FiresExactlyOnce()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+            int yellow = Bits(FlagKind.Yellow);
+
+            Assert.Equal(1, Tick(State(flagBits: yellow), plan));
+            Assert.Equal(0, Tick(State(flagBits: yellow), plan));
+            Assert.Equal(0, Tick(State(flagBits: yellow), plan));
+        }
+
+        [Fact]
+        public void Yellow_Clearing_DoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State(flagBits: Bits(FlagKind.Yellow)));
+
+            Assert.Equal(0, Tick(State(flagBits: 0), plan));
+        }
+
+        [Fact]
+        public void Yellow_ComingBackOut_FiresAgain()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+            int yellow = Bits(FlagKind.Yellow);
+
+            Assert.Equal(1, Tick(State(flagBits: yellow), plan));
+            Assert.Equal(0, Tick(State(flagBits: 0), plan));
+            Assert.Equal(1, Tick(State(flagBits: yellow), plan));
+        }
+
+        [Fact]
+        public void YellowRule_IgnoresAGreenEdge()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Green)), plan));
+        }
+
+        [Fact]
+        public void TwoFlagsRisingInOneTick_FireBothMatchingRules()
+        {
+            var plan = Plan(
+                Rule(1, TriggerKind.Flag, FlagKind.Yellow),
+                Rule(2, TriggerKind.Flag, FlagKind.Blue));
+            Arm(plan, State());
+
+            Assert.Equal(2, Tick(State(flagBits: Bits(FlagKind.Yellow, FlagKind.Blue)), plan));
+            Assert.Contains(1, _fired);
+            Assert.Contains(2, _fired);
+        }
+
+        [Fact]
+        public void TwoRulesOnTheSameFlag_BothFire()
+        {
+            var plan = Plan(
+                Rule(1, TriggerKind.Flag, FlagKind.Checkered),
+                Rule(2, TriggerKind.Flag, FlagKind.Checkered));
+            Arm(plan, State());
+
+            Assert.Equal(2, Tick(State(flagBits: Bits(FlagKind.Checkered)), plan));
+        }
+
+        [Fact]
+        public void IRacingOnlyFlags_RideTheSameMask()
+        {
+            // The raw reader ORs these bits in; the engine cannot tell them from normalized ones.
+            var plan = Plan(Rule(7, TriggerKind.Flag, FlagKind.Caution));
+            Arm(plan, State());
+
+            Assert.Equal(1, Tick(State(flagBits: Bits(FlagKind.Caution)), plan));
+            Assert.Equal(7, _fired[0]);
+        }
+
+        [Fact]
+        public void TenToGoRule_IgnoresAYellowEdge()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.TenToGo));
+            Arm(plan, State());
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        // ---------- pit lane, with debounce ----------
+
+        [Fact]
+        public void EnteringPit_FiresOnceTheValueHasSettled()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void LeavingPit_FiresOnceTheValueHasSettled()
+        {
+            var plan = Plan(Rule(2, TriggerKind.LeavingPit));
+            Arm(plan, State(inPitLane: 1));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 0), plan);
+
+            Assert.Equal(1, total);
+            Assert.Equal(2, _fired[0]);
+        }
+
+        [Fact]
+        public void PitLane_SingleFrameGlitch_DoesNotFire()
+        {
+            // A tow, reset or teleport can flip IsInPitLane for a frame in several games.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0));
+
+            int total = Tick(State(inPitLane: 1), plan);
+            total += Tick(State(inPitLane: 0), plan);
+            total += Tick(State(inPitLane: 0), plan);
+            total += Tick(State(inPitLane: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void EnteringPitRule_DoesNotFireOnExit()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 1));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void PitLane_TreatsAnyNonZeroAsInLane()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 3), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        // ---------- fastest lap ----------
+
+        [Fact]
+        public void FirstTimedLapOfTheSession_DoesNotFire()
+        {
+            // Decision: only an IMPROVEMENT on a best you already had counts.
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: null));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        [Fact]
+        public void BeatingYourOwnBest_Fires()
+        {
+            var plan = Plan(Rule(5, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(1, Tick(State(bestLap: "0:01:31.900"), plan));
+            Assert.Equal(5, _fired[0]);
+        }
+
+        [Fact]
+        public void BestUnchangedOverManyTicks_FiresOnce()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(1, Tick(State(bestLap: "0:01:31.900"), plan));
+            Assert.Equal(0, Tick(State(bestLap: "0:01:31.900"), plan));
+            Assert.Equal(0, Tick(State(bestLap: "0:01:31.900"), plan));
+        }
+
+        [Fact]
+        public void ASlowerLap_LeavesTheBestAlone_AndDoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        [Fact]
+        public void BestResetToZero_DoesNotFire()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(0, Tick(State(bestLap: null), plan));
+        }
+
+        [Fact]
+        public void ASentinelBestOverAnHour_IsIgnored()
+        {
+            // Some game readers park an absurd placeholder in BestLapTime until a lap is set.
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "1.00:00:00"));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        // ---------- global gates ----------
+
+        [Fact]
+        public void AutoMessagesDisabled_FiresNothing()
+        {
+            var s = new RaceNotifierSettings { AutoMessagesEnabled = false };
+            s.Presets.Add(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            var plan = TriggerPlan.Build(s);
+            Arm(plan, State());
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        /// <summary>
+        /// The baseline must advance even while a gate is suppressing sends. Otherwise a flag that
+        /// came out while you had automatic messages off would fire the instant you turned them
+        /// back on, reporting something that happened minutes ago.
+        /// </summary>
+        [Fact]
+        public void SuppressedEdge_IsNotReplayedWhenTheGateOpens()
+        {
+            var off = new RaceNotifierSettings { AutoMessagesEnabled = false };
+            off.Presets.Add(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            var suppressed = TriggerPlan.Build(off);
+
+            var on = new RaceNotifierSettings { AutoMessagesEnabled = true };
+            on.Presets.Add(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            var allowed = TriggerPlan.Build(on);
+
+            int yellow = Bits(FlagKind.Yellow);
+            Arm(suppressed, State());
+            Assert.Equal(0, Tick(State(flagBits: yellow), suppressed));
+
+            Assert.Equal(0, Tick(State(flagBits: yellow), allowed));
+        }
+
+        [Fact]
+        public void Replay_IsSuppressedByDefault()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State(isReplay: true));
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow), isReplay: true), plan));
+        }
+
+        [Fact]
+        public void Replay_FiresWhenExplicitlyAllowed()
+        {
+            var s = new RaceNotifierSettings { AutoMessagesEnabled = true, AllowAutoDuringReplay = true };
+            s.Presets.Add(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            var plan = TriggerPlan.Build(s);
+            Arm(plan, State(isReplay: true));
+
+            Assert.Equal(1, Tick(State(flagBits: Bits(FlagKind.Yellow), isReplay: true), plan));
+        }
+
+        [Fact]
+        public void Spectating_IsSuppressedByDefault()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, isSpectating: true));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, isSpectating: true), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void Spectating_FiresWhenExplicitlyAllowed()
+        {
+            var s = new RaceNotifierSettings { AutoMessagesEnabled = true, AllowAutoWhileSpectating = true };
+            s.Presets.Add(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            var plan = TriggerPlan.Build(s);
+            Arm(plan, State(isSpectating: true));
+
+            Assert.Equal(1, Tick(State(flagBits: Bits(FlagKind.Yellow), isSpectating: true), plan));
+        }
+
+        // ---------- session filtering ----------
+
+        [Fact]
+        public void RaceOnlyRule_StaysSilentInPractice()
+        {
+            var preset = Rule(1, TriggerKind.Flag, FlagKind.Yellow);
+            preset.FireInPractice = false;
+            preset.FireInQualifying = false;
+            preset.FireInOther = false;
+            var plan = Plan(preset);
+            Arm(plan, State(sessionKind: SessionKind.Practice));
+
+            Assert.Equal(0, Tick(
+                State(flagBits: Bits(FlagKind.Yellow), sessionKind: SessionKind.Practice), plan));
+        }
+
+        [Fact]
+        public void RaceOnlyRule_FiresInARace()
+        {
+            var preset = Rule(1, TriggerKind.Flag, FlagKind.Yellow);
+            preset.FireInPractice = false;
+            preset.FireInQualifying = false;
+            preset.FireInOther = false;
+            var plan = Plan(preset);
+            Arm(plan, State(sessionKind: SessionKind.Race));
+
+            Assert.Equal(1, Tick(
+                State(flagBits: Bits(FlagKind.Yellow), sessionKind: SessionKind.Race), plan));
+        }
+
+        [Fact]
+        public void AllSessionsTicked_FiresInOther()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State(sessionKind: SessionKind.Other));
+
+            Assert.Equal(1, Tick(
+                State(flagBits: Bits(FlagKind.Yellow), sessionKind: SessionKind.Other), plan));
+        }
+
+        [Fact]
+        public void NoSessionsTicked_NeverFires()
+        {
+            var preset = Rule(1, TriggerKind.Flag, FlagKind.Yellow);
+            preset.FireInPractice = false;
+            preset.FireInQualifying = false;
+            preset.FireInRace = false;
+            preset.FireInOther = false;
+            var plan = Plan(preset);
+            Arm(plan, State());
+
+            Assert.Equal(0, Tick(State(flagBits: Bits(FlagKind.Yellow)), plan));
+        }
+
+        // ---------- contract ----------
+
+        [Fact]
+        public void EmptyPlan_FiresNothingButStillArms()
+        {
+            var plan = Plan();
+
+            Assert.Equal(0, Tick(State(), plan));
+            Assert.True(_engine.IsArmed);
+        }
+
+        [Fact]
+        public void NullPlan_DoesNotThrowAndStillArms()
+        {
+            Assert.Equal(0, Tick(State(), null));
+            Assert.True(_engine.IsArmed);
+        }
+
+        [Fact]
+        public void Evaluate_ClearsTheCallerBufferEachTick()
+        {
+            var plan = Plan(Rule(1, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+            _fired.Add(999);
+
+            Tick(State(flagBits: Bits(FlagKind.Yellow)), plan);
+
+            Assert.Equal(new[] { 1 }, _fired);
+        }
+
+        [Fact]
+        public void Evaluate_ReturnValueMatchesTheBufferCount()
+        {
+            var plan = Plan(
+                Rule(1, TriggerKind.Flag, FlagKind.Yellow),
+                Rule(2, TriggerKind.Flag, FlagKind.Yellow));
+            Arm(plan, State());
+
+            int returned = Tick(State(flagBits: Bits(FlagKind.Yellow)), plan);
+
+            Assert.Equal(2, returned);
+            Assert.Equal(_fired.Count, returned);
+        }
+    }
+}

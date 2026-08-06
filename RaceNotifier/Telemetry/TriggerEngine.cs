@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using RaceNotifier.Settings;
+
+namespace RaceNotifier.Telemetry
+{
+    /// <summary>
+    /// Pure edge detection for automatic sends. Owns ONLY the previous-sample baseline: it calls no
+    /// SimHub API, reads no clock, logs nothing and allocates nothing per tick.
+    ///
+    /// NOT thread-safe, by design — there is exactly one instance and only SimHub's data thread
+    /// touches it.
+    /// </summary>
+    public sealed class TriggerEngine
+    {
+        /// <summary>
+        /// IsInPitLane can flicker for a frame or two on a tow, reset or teleport in several games.
+        /// A pit value must hold for this many consecutive samples before its edge counts.
+        /// 3 samples is roughly 50 ms at SimHub's ~60 Hz — imperceptible, but enough to swallow a
+        /// one-frame glitch that would otherwise announce a pit stop that never happened.
+        /// </summary>
+        public const int PitStableSamples = 3;
+
+        private bool _armed;
+        private Guid _sessionId;
+        private string _sessionType = "";
+        private int _prevFlagBits;
+        private TimeSpan _prevBestLap;
+
+        // Pit debounce: _pitStable is the settled value edges are measured against; _pitCandidate
+        // is the value currently trying to become settled.
+        private int _pitStable;
+        private int _pitCandidate;
+        private int _pitStableCount;
+
+        /// <summary>False until a baseline sample has been taken. The first sample never fires.</summary>
+        public bool IsArmed { get { return _armed; } }
+
+        /// <summary>Drops the baseline; the next Evaluate re-arms silently without firing.</summary>
+        public void Reset()
+        {
+            _armed = false;
+        }
+
+        /// <summary>
+        /// Advance one sample. CLEARS <paramref name="fired"/>, appends the ActionIndexes that should
+        /// send now, and returns how many were appended. <paramref name="fired"/> is caller-owned and
+        /// reused across ticks so the hot path allocates nothing.
+        /// </summary>
+        public int Evaluate(TriggerState state, TriggerPlan plan, List<int> fired)
+        {
+            if (fired == null) throw new ArgumentNullException("fired");
+            fired.Clear();
+
+            // Game closed, in a menu, or between sessions: drop the baseline so that whatever the
+            // world looks like when it comes back is treated as a fresh starting point.
+            if (!state.GameRunning)
+            {
+                _armed = false;
+                return 0;
+            }
+
+            // First sample, or a different session. Record the world as-is and fire nothing. This is
+            // what stops "entering pit" from firing just because you loaded into your pit box.
+            if (!_armed
+                || state.SessionId != _sessionId
+                || !string.Equals(state.SessionTypeName, _sessionType, StringComparison.Ordinal))
+            {
+                Rearm(state);
+                return 0;
+            }
+
+            int pit = Normalize(state.InPitLane);
+
+            // Every 0->1 flag edge in one operation, iRacing-only bits included.
+            int flagRises = state.FlagBits & ~_prevFlagBits;
+
+            bool pitSettled = AdvancePitDebounce(pit);
+            bool enteringPit = pitSettled && _pitStable != 0;
+            bool leavingPit = pitSettled && _pitStable == 0;
+
+            bool bestImproved = IsUsableLap(state.BestLapTime)
+                                && IsUsableLap(_prevBestLap)
+                                && state.BestLapTime < _prevBestLap;
+
+            // Advance the baseline BEFORE the gates below. An edge that happens while sends are
+            // suppressed (replay, spectating, automatic messages off) must be consumed here, or it
+            // would fire the moment the gate opens and report something long past.
+            _prevFlagBits = state.FlagBits;
+            _prevBestLap = state.BestLapTime;
+
+            if (plan == null || !plan.AutoMessagesEnabled) return 0;
+            if (state.IsReplay && !plan.AllowDuringReplay) return 0;
+            if (state.IsSpectating && !plan.AllowWhileSpectating) return 0;
+            if (flagRises == 0 && !enteringPit && !leavingPit && !bestImproved) return 0;
+
+            var rules = plan.Rules;
+            for (int i = 0; i < rules.Count; i++)
+            {
+                var rule = rules[i];
+                if (!rule.AllowsSession(state.Session)) continue;
+
+                bool match;
+                switch (rule.Kind)
+                {
+                    case TriggerKind.Flag:
+                        match = (flagRises & (1 << (int)rule.Flag)) != 0;
+                        break;
+                    case TriggerKind.EnteringPit:
+                        match = enteringPit;
+                        break;
+                    case TriggerKind.LeavingPit:
+                        match = leavingPit;
+                        break;
+                    case TriggerKind.FastestLap:
+                        match = bestImproved;
+                        break;
+                    default:
+                        match = false; // ButtonOnly never reaches here, but never fire on a value we don't know
+                        break;
+                }
+
+                if (match) fired.Add(rule.ActionIndex);
+            }
+
+            return fired.Count;
+        }
+
+        private void Rearm(TriggerState state)
+        {
+            _armed = true;
+            _sessionId = state.SessionId;
+            _sessionType = state.SessionTypeName;
+            _prevFlagBits = state.FlagBits;
+            _prevBestLap = state.BestLapTime;
+
+            // Treat the current pit value as already settled, so the first real change still needs
+            // a full debounce window rather than firing off a half-observed transition.
+            _pitStable = Normalize(state.InPitLane);
+            _pitCandidate = _pitStable;
+            _pitStableCount = PitStableSamples;
+        }
+
+        /// <summary>
+        /// Feeds one pit sample into the debounce. Returns true only on the tick where a NEW value
+        /// finally settles — i.e. exactly once per real pit-lane transition.
+        /// </summary>
+        private bool AdvancePitDebounce(int pit)
+        {
+            if (pit == _pitCandidate)
+            {
+                if (_pitStableCount < PitStableSamples) _pitStableCount++;
+            }
+            else
+            {
+                _pitCandidate = pit;
+                _pitStableCount = 1;
+            }
+
+            if (_pitStableCount < PitStableSamples || _pitCandidate == _pitStable)
+                return false;
+
+            _pitStable = _pitCandidate;
+            return true;
+        }
+
+        /// <summary>IsInPitLane is an Int32; nothing promises the value is exactly 1.</summary>
+        private static int Normalize(int inPitLane)
+        {
+            return inPitLane != 0 ? 1 : 0;
+        }
+
+        /// <summary>
+        /// A best lap we can compare against. Zero or negative means "no lap yet"; some game readers
+        /// park an absurd sentinel there instead, so anything over an hour is treated as unset too.
+        /// </summary>
+        private static bool IsUsableLap(TimeSpan t)
+        {
+            return t > TimeSpan.Zero && t < TimeSpan.FromHours(1);
+        }
+    }
+}
