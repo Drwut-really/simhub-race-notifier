@@ -95,7 +95,14 @@ namespace RaceNotifier.Telemetry
             // You cannot enter the pit lane without having moved, so that is the discriminator.
             // Leaving is deliberately NOT gated: pulling out of the box is a real event, and it is
             // the moment the car starts moving anyway.
-            bool enteringPit = pitSettled && _pitStable != 0 && _hasMoved;
+            // A reset or tow teleports the car straight into its box, so IsInPitLane rises exactly
+            // as it would if you had driven in - and you really were moving beforehand, so the
+            // has-moved latch does not help. Driving in passes through "in the lane, not yet in my
+            // box"; a teleport lands in both at once. Where a game never reports the box this is
+            // simply always 0, so the guard is inert rather than disabling the trigger.
+            bool teleportedIntoBox = Normalize(state.InPitBox) != 0;
+
+            bool enteringPit = pitSettled && _pitStable != 0 && _hasMoved && !teleportedIntoBox;
             bool leavingPit = pitSettled && _pitStable == 0;
 
             bool bestImproved = IsUsableLap(state.BestLapTime)

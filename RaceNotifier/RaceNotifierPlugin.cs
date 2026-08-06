@@ -215,7 +215,7 @@ namespace RaceNotifier
 
                 state = new TriggerState(true, data.SessionId, d.SessionTypeName, sessionKind,
                                          d.IsGameReplay, d.Spectating, flagBits, pitLane,
-                                         d.BestLapTime, d.SpeedKmh);
+                                         d.BestLapTime, d.SpeedKmh, d.IsInPit);
             }
             else
             {

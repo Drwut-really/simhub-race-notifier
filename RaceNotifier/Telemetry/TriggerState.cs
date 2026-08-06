@@ -52,11 +52,19 @@ namespace RaceNotifier.Telemetry
         /// </summary>
         public double SpeedKmh { get; }
 
+        /// <summary>
+        /// StatusDataBase.IsInPit — the pit BOX/stall, not the lane. Used to tell driving into the
+        /// pit lane (lane first, box later) apart from a reset or tow, which lands in both at once.
+        /// </summary>
+        public int InPitBox { get; }
+
         public TriggerState(bool gameRunning, Guid sessionId, string sessionTypeName,
                             SessionKind session, bool isReplay, bool isSpectating,
-                            int flagBits, int inPitLane, TimeSpan bestLapTime, double speedKmh)
+                            int flagBits, int inPitLane, TimeSpan bestLapTime, double speedKmh,
+                            int inPitBox)
         {
             SpeedKmh = speedKmh;
+            InPitBox = inPitBox;
             GameRunning = gameRunning;
             SessionId = sessionId;
             _sessionTypeName = sessionTypeName;

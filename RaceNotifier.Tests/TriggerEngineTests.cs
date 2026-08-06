@@ -36,7 +36,8 @@ namespace RaceNotifier.Tests
             SessionKind sessionKind = SessionKind.Race,
             bool isReplay = false,
             bool isSpectating = false,
-            double speedKmh = 120)
+            double speedKmh = 120,
+            int inPitBox = 0)
         {
             return new TriggerState(
                 true,
@@ -48,7 +49,8 @@ namespace RaceNotifier.Tests
                 flagBits,
                 inPitLane,
                 bestLap == null ? TimeSpan.Zero : TimeSpan.Parse(bestLap),
-                speedKmh);
+                speedKmh,
+                inPitBox);
         }
 
         private static TriggerPlan Plan(params Preset[] presets)
@@ -421,6 +423,121 @@ namespace RaceNotifier.Tests
                 total += Tick(State(inPitLane: 1, speedKmh: TriggerEngine.MovingSpeedKmh - 1), plan);
 
             Assert.Equal(0, total);
+        }
+
+        // --- a reset/tow to the pits is not driving into the pit lane ------------------------
+        //
+        // Found on the rig, 2026-08-06. "Reset to pits" teleports the car straight into its box,
+        // so IsInPitLane goes 0->1 exactly as it would if you had driven in - and the car really
+        // was moving beforehand, so the has-moved latch is set and does not help.
+        //
+        // The discriminator is the pit BOX. Driving in passes through "in the pit lane, not yet in
+        // my box"; a teleport lands in both at the same instant.
+
+        [Fact]
+        public void ResettingToThePitsWhileMoving_DoesNotFireEnteringPit()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));   // out on track, flying
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void ResettingToThePits_WithSpeedStillReportedForAFrame_DoesNotFire()
+        {
+            // The rig showed the pre-reset speed persisting for a frame or two after the teleport,
+            // which is why speed alone cannot carry this.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+
+            int total = 0;
+            total += Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 180), plan);
+            total += Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 120), plan);
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void DrivingIntoThePitLane_FiresBeforeReachingTheBox()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 0, speedKmh: 55), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void ArrivingInTheBoxAfterDrivingIn_DoesNotFireASecondTime()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                Tick(State(inPitLane: 1, inPitBox: 0, speedKmh: 55), plan);
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 3; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void AfterAResetToPits_DrivingOutStillFiresLeavingPit()
+        {
+            // You genuinely are leaving the pits, so this must still work.
+            var plan = Plan(Rule(2, TriggerKind.LeavingPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 0), plan);
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 0, inPitBox: 0, speedKmh: 60), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void AfterAResetToPits_DrivingOutAndBackIn_FiresEnteringPit()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 1, inPitBox: 1, speedKmh: 0), plan);   // reset (suppressed)
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 0, inPitBox: 0, speedKmh: 90), plan);  // drive out
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 0, speedKmh: 55), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void AGameThatNeverReportsThePitBox_StillFiresEnteringPit()
+        {
+            // Not every reader populates IsInPit. Where it stays 0, this guard must be inert
+            // rather than silently disabling the trigger for that whole sim.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, inPitBox: 0, speedKmh: 180));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, inPitBox: 0, speedKmh: 0), plan);
+
+            Assert.Equal(1, total);
         }
 
         [Fact]
