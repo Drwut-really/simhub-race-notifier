@@ -251,6 +251,13 @@ dotnet test RaceNotifier.Tests
 
 `RaceNotifier.Tests` links the `Telemetry\` and `Settings\` sources rather than referencing the plugin project, so it builds without WPF or SimHub. That is also a guard: if anything in those folders picks up a SimHub, GameReaderCommon, iRacingSDK or WPF dependency, the test project stops compiling.
 
+### Project Docs
+
+- [CHANGELOG.md](CHANGELOG.md) — what changed in each release.
+- [docs/architecture.md](docs/architecture.md) — how the plugin is put together, the threading rules, and the trigger-engine invariants. Read this before changing the trigger logic.
+- [docs/telemetry-coverage.md](docs/telemetry-coverage.md) — what SimHub's telemetry does and doesn't give us, and the quirks we found on a real rig.
+- [tools/SmokeTest](tools/SmokeTest) — covers the settings panel and the real send path, which the unit tests deliberately don't.
+
 ## Roadmap
 
 - More automatic triggers — iRacing exposes 25 flag states, including red, waving yellow, debris and repair.
