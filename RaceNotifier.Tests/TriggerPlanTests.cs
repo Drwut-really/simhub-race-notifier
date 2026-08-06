@@ -124,6 +124,43 @@ namespace RaceNotifier.Tests
             Assert.True(rule.AllowsSession(SessionKind.Race));
         }
 
+        // Settings are JSON on disk and hand-editable. C# does not validate enum ranges on
+        // deserialization, and FlagKind/TriggerKind values are used as SHIFT COUNTS - and C# masks
+        // shift counts, so (1 << 32) is (1 << 0). A corrupt TriggerFlag of 32 would therefore
+        // silently fire on Green. Reject out-of-range values at Build instead.
+
+        [Theory]
+        [InlineData(32)]
+        [InlineData(-1)]
+        [InlineData(11)]
+        [InlineData(int.MaxValue)]
+        public void Build_SkipsARuleWithAnOutOfRangeFlag(int rawFlag)
+        {
+            var preset = Triggered(1, TriggerKind.Flag);
+            preset.TriggerFlag = (FlagKind)rawFlag;
+
+            Assert.Empty(TriggerPlan.Build(SettingsWith(preset)).Rules);
+        }
+
+        [Fact]
+        public void Build_SkipsARuleWithAnOutOfRangeTriggerKind()
+        {
+            var preset = Triggered(1);
+            preset.Trigger = (TriggerKind)99;
+
+            Assert.Empty(TriggerPlan.Build(SettingsWith(preset)).Rules);
+        }
+
+        [Fact]
+        public void Build_AcceptsAnOutOfRangeFlagWhenTheTriggerIsNotAFlagTrigger()
+        {
+            // The flag is irrelevant to a pit trigger, so a stale value must not disable the rule.
+            var preset = Triggered(1, TriggerKind.EnteringPit);
+            preset.TriggerFlag = (FlagKind)32;
+
+            Assert.Single(TriggerPlan.Build(SettingsWith(preset)).Rules);
+        }
+
         [Fact]
         public void Build_SkipsNullPresetsWithoutThrowing()
         {

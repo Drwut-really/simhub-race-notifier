@@ -315,6 +315,39 @@ namespace RaceNotifier.Tests
         }
 
         [Fact]
+        public void PitLane_GlitchThenARealEntry_FiresExactlyOnce()
+        {
+            // 0,1,1,0,1,1,1 - a nearly-settled false start, then the real thing. The interrupted
+            // run must reset the counter, and the real transition must still fire once.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0));
+
+            int total = 0;
+            foreach (int pit in new[] { 1, 1, 0, 1, 1, 1 })
+                total += Tick(State(inPitLane: pit), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void PitLane_InAndStraightBackOut_FiresBothEdgesOnce()
+        {
+            var plan = Plan(
+                Rule(1, TriggerKind.EnteringPit),
+                Rule(2, TriggerKind.LeavingPit));
+            Arm(plan, State(inPitLane: 0));
+
+            var order = new List<int>();
+            foreach (int pit in new[] { 1, 1, 1, 0, 0, 0 })
+            {
+                Tick(State(inPitLane: pit), plan);
+                order.AddRange(_fired);
+            }
+
+            Assert.Equal(new[] { 1, 2 }, order);
+        }
+
+        [Fact]
         public void EnteringPitRule_DoesNotFireOnExit()
         {
             var plan = Plan(Rule(1, TriggerKind.EnteringPit));
@@ -435,6 +468,43 @@ namespace RaceNotifier.Tests
             Assert.Equal(0, Tick(State(flagBits: yellow), suppressed));
 
             Assert.Equal(0, Tick(State(flagBits: yellow), allowed));
+        }
+
+        /// <summary>Same baseline contract as the flag case, but for the pit debounce state.</summary>
+        [Fact]
+        public void SuppressedPitEdge_IsNotReplayedWhenTheGateOpens()
+        {
+            var off = new RaceNotifierSettings { AutoMessagesEnabled = false };
+            off.Presets.Add(Rule(1, TriggerKind.EnteringPit));
+            var suppressed = TriggerPlan.Build(off);
+
+            var on = new RaceNotifierSettings { AutoMessagesEnabled = true };
+            on.Presets.Add(Rule(1, TriggerKind.EnteringPit));
+            var allowed = TriggerPlan.Build(on);
+
+            Arm(suppressed, State(inPitLane: 0));
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                Assert.Equal(0, Tick(State(inPitLane: 1), suppressed));
+
+            Assert.Equal(0, Tick(State(inPitLane: 1), allowed));
+        }
+
+        /// <summary>And for the best-lap baseline.</summary>
+        [Fact]
+        public void SuppressedBestLapEdge_IsNotReplayedWhenTheGateOpens()
+        {
+            var off = new RaceNotifierSettings { AutoMessagesEnabled = false };
+            off.Presets.Add(Rule(1, TriggerKind.FastestLap));
+            var suppressed = TriggerPlan.Build(off);
+
+            var on = new RaceNotifierSettings { AutoMessagesEnabled = true };
+            on.Presets.Add(Rule(1, TriggerKind.FastestLap));
+            var allowed = TriggerPlan.Build(on);
+
+            Arm(suppressed, State(bestLap: "0:01:32.456"));
+            Assert.Equal(0, Tick(State(bestLap: "0:01:31.900"), suppressed));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:31.900"), allowed));
         }
 
         [Fact]

@@ -46,15 +46,24 @@ namespace RaceNotifier.Settings
         /// </summary>
         public void EnsureInitialized()
         {
+            // Drop any null entries a malformed JSON could introduce - by REPLACING the list, never
+            // by mutating it in place. This runs on the WPF thread (the settings panel calls it when
+            // it opens) while the dispatcher may be enumerating the same list on SimHub's data
+            // thread for an automatic send. An in-place RemoveAll there throws "Collection was
+            // modified" on the data thread; swapping the reference lets any enumeration already in
+            // flight finish safely against the old list.
+            //
+            // Only replace when there is actually something to drop, so the common case allocates
+            // nothing and keeps the reference stable.
             if (Destinations == null)
                 Destinations = new List<Destination>();
-            // Drop any null entries a malformed JSON could introduce (mirrors Presets below).
-            Destinations.RemoveAll(d => d == null);
+            else if (Destinations.Any(d => d == null))
+                Destinations = Destinations.Where(d => d != null).ToList();
+
             if (Presets == null)
                 Presets = new List<Preset>();
-
-            // Drop any null entries a malformed JSON could introduce.
-            Presets.RemoveAll(p => p == null);
+            else if (Presets.Any(p => p == null))
+                Presets = Presets.Where(p => p != null).ToList();
 
             // Assign indices to presets that lack one (0) or collide with an earlier preset.
             var used = new HashSet<int>();

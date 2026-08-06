@@ -81,6 +81,14 @@ namespace RaceNotifier.Telemetry
                 if (preset.Trigger == TriggerKind.ButtonOnly) continue;
                 if (preset.ActionIndex < 1 || preset.ActionIndex > RaceNotifierSettings.MaxMessages) continue;
 
+                // Settings are hand-editable JSON and C# does NOT range-check enums on
+                // deserialization. FlagKind values are used as shift counts, and C# masks shift
+                // counts - so a corrupt TriggerFlag of 32 would become (1 << 0) and silently fire
+                // on Green. Reject unknown values here rather than acting on garbage.
+                if (!Enum.IsDefined(typeof(TriggerKind), preset.Trigger)) continue;
+                if (preset.Trigger == TriggerKind.Flag
+                    && !Enum.IsDefined(typeof(FlagKind), preset.TriggerFlag)) continue;
+
                 rules.Add(new TriggerRule(
                     preset.ActionIndex,
                     preset.Trigger,
