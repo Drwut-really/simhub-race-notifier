@@ -107,10 +107,12 @@ namespace RaceNotifier.Tests
             bool isSpectating = false,
             int flagBits = 0,
             int inPitLane = 0,
-            System.TimeSpan bestLapTime = default(System.TimeSpan))
+            System.TimeSpan bestLapTime = default(System.TimeSpan),
+            double speedKmh = 0)
         {
             return new TriggerState(true, sessionId, sessionTypeName, session,
-                                    isReplay, isSpectating, flagBits, inPitLane, bestLapTime);
+                                    isReplay, isSpectating, flagBits, inPitLane, bestLapTime,
+                                    speedKmh);
         }
     }
 }

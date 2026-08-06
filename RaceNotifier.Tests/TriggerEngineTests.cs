@@ -23,6 +23,10 @@ namespace RaceNotifier.Tests
             return bits;
         }
 
+        /// <summary>
+        /// Defaults to a car that is already driving, so most tests don't have to think about the
+        /// has-moved latch. Tests about getting into the car pass speedKmh: 0 explicitly.
+        /// </summary>
         private static TriggerState State(
             int flagBits = 0,
             int inPitLane = 0,
@@ -31,7 +35,8 @@ namespace RaceNotifier.Tests
             string sessionTypeName = "Race",
             SessionKind sessionKind = SessionKind.Race,
             bool isReplay = false,
-            bool isSpectating = false)
+            bool isSpectating = false,
+            double speedKmh = 120)
         {
             return new TriggerState(
                 true,
@@ -42,7 +47,8 @@ namespace RaceNotifier.Tests
                 isSpectating,
                 flagBits,
                 inPitLane,
-                bestLap == null ? TimeSpan.Zero : TimeSpan.Parse(bestLap));
+                bestLap == null ? TimeSpan.Zero : TimeSpan.Parse(bestLap),
+                speedKmh);
         }
 
         private static TriggerPlan Plan(params Preset[] presets)
@@ -310,6 +316,109 @@ namespace RaceNotifier.Tests
             total += Tick(State(inPitLane: 0), plan);
             total += Tick(State(inPitLane: 0), plan);
             total += Tick(State(inPitLane: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        // --- getting INTO the car is not entering the pit lane -------------------------------
+        //
+        // Found on the rig, 2026-08-06. iRacing reports the game as running while you are still on
+        // the garage screen with IsInPitLane = 0. Climbing into the car flips it to 1, which is a
+        // genuine rising edge and is indistinguishable from driving into the pit lane by that
+        // signal alone — so every session started with a bogus "Entering pit" message to the team.
+        //
+        // The discriminator is that you cannot ENTER the pit lane without having driven: an entry
+        // only counts once the car has actually moved this session.
+
+        [Fact]
+        public void GettingIntoTheCar_DoesNotFireEnteringPit()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, speedKmh: 0));   // garage screen: running, not in pit lane
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                total += Tick(State(inPitLane: 1, speedKmh: 0), plan);   // now sat in the pit box
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void DrivingOutOfTheBox_StillFiresLeavingPit()
+        {
+            // The bogus entry is suppressed, but pulling away is a real event and must still fire.
+            var plan = Plan(Rule(2, TriggerKind.LeavingPit));
+            Arm(plan, State(inPitLane: 0, speedKmh: 0));
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 1, speedKmh: 0), plan);
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 0, speedKmh: 40), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void AfterDrivingOut_ComingBackIn_FiresEnteringPit()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, speedKmh: 0));
+
+            // get in the car (suppressed)
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 1, speedKmh: 0), plan);
+            // drive out onto the track
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                Tick(State(inPitLane: 0, speedKmh: 90), plan);
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, speedKmh: 55), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void StartingOnTrackAndDrivingStraightIn_FiresEnteringPit()
+        {
+            // A rolling start, or joining a session already on track: never in the pit lane, but
+            // clearly moving, so the very first entry must count.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, speedKmh: 150));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples; i++)
+                total += Tick(State(inPitLane: 1, speedKmh: 55), plan);
+
+            Assert.Equal(1, total);
+        }
+
+        [Fact]
+        public void TheHasMovedLatchResetsOnANewSession()
+        {
+            // Otherwise "I drove in session 1" would license a bogus entry in session 2.
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(session: SessionA, inPitLane: 0, speedKmh: 150));
+
+            Tick(State(session: SessionB, inPitLane: 0, speedKmh: 0), plan); // rearm, new session
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                total += Tick(State(session: SessionB, inPitLane: 1, speedKmh: 0), plan);
+
+            Assert.Equal(0, total);
+        }
+
+        [Fact]
+        public void CreepingInTheBoxDoesNotCountAsHavingDriven()
+        {
+            var plan = Plan(Rule(1, TriggerKind.EnteringPit));
+            Arm(plan, State(inPitLane: 0, speedKmh: 0));
+
+            int total = 0;
+            for (int i = 0; i < TriggerEngine.PitStableSamples + 2; i++)
+                total += Tick(State(inPitLane: 1, speedKmh: TriggerEngine.MovingSpeedKmh - 1), plan);
 
             Assert.Equal(0, total);
         }

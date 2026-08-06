@@ -21,6 +21,12 @@ namespace RaceNotifier.Telemetry
         /// </summary>
         public const int PitStableSamples = 3;
 
+        /// <summary>
+        /// Road speed above which the car counts as having actually driven. Well under any pit
+        /// speed limit, but comfortably above the crawl of a car being placed in its box.
+        /// </summary>
+        public const double MovingSpeedKmh = 5.0;
+
         private bool _armed;
         private Guid _sessionId;
         private string _sessionType = "";
@@ -32,6 +38,9 @@ namespace RaceNotifier.Telemetry
         private int _pitStable;
         private int _pitCandidate;
         private int _pitStableCount;
+
+        // True once the car has actually driven this session. See the entering-pit guard below.
+        private bool _hasMoved;
 
         /// <summary>False until a baseline sample has been taken. The first sample never fires.</summary>
         public bool IsArmed { get { return _armed; } }
@@ -75,8 +84,18 @@ namespace RaceNotifier.Telemetry
             // Every 0->1 flag edge in one operation, iRacing-only bits included.
             int flagRises = state.FlagBits & ~_prevFlagBits;
 
+            if (state.SpeedKmh >= MovingSpeedKmh)
+                _hasMoved = true;
+
             bool pitSettled = AdvancePitDebounce(pit);
-            bool enteringPit = pitSettled && _pitStable != 0;
+
+            // Entering the pit lane requires having driven first. Some games (iRacing) report the
+            // game as running while you are still on the garage screen with IsInPitLane = 0, so
+            // simply CLIMBING INTO the car raises a 0->1 edge that looks exactly like a pit entry.
+            // You cannot enter the pit lane without having moved, so that is the discriminator.
+            // Leaving is deliberately NOT gated: pulling out of the box is a real event, and it is
+            // the moment the car starts moving anyway.
+            bool enteringPit = pitSettled && _pitStable != 0 && _hasMoved;
             bool leavingPit = pitSettled && _pitStable == 0;
 
             bool bestImproved = IsUsableLap(state.BestLapTime)
@@ -146,6 +165,10 @@ namespace RaceNotifier.Telemetry
             _pitStable = Normalize(state.InPitLane);
             _pitCandidate = _pitStable;
             _pitStableCount = PitStableSamples;
+
+            // Reset per session, or "I drove in the last session" would license a bogus pit entry
+            // in the next one. A rolling start re-latches on the first moving sample anyway.
+            _hasMoved = state.SpeedKmh >= MovingSpeedKmh;
         }
 
         /// <summary>

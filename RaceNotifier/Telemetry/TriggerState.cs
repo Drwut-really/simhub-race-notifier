@@ -46,10 +46,17 @@ namespace RaceNotifier.Telemetry
 
         public TimeSpan BestLapTime { get; }
 
+        /// <summary>
+        /// Road speed. Used only to tell "I climbed into the car, which happens to be parked in the
+        /// pit box" apart from "I drove into the pit lane" — the two are identical in IsInPitLane.
+        /// </summary>
+        public double SpeedKmh { get; }
+
         public TriggerState(bool gameRunning, Guid sessionId, string sessionTypeName,
                             SessionKind session, bool isReplay, bool isSpectating,
-                            int flagBits, int inPitLane, TimeSpan bestLapTime)
+                            int flagBits, int inPitLane, TimeSpan bestLapTime, double speedKmh)
         {
+            SpeedKmh = speedKmh;
             GameRunning = gameRunning;
             SessionId = sessionId;
             _sessionTypeName = sessionTypeName;
