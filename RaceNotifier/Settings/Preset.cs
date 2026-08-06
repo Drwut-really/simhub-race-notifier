@@ -26,5 +26,22 @@ namespace RaceNotifier.Settings
 
         /// <summary>Minimum seconds between sends for this preset (anti double-fire / rate limit).</summary>
         public double CooldownSeconds { get; set; } = 3.0;
+
+        /// <summary>
+        /// What makes this message send itself, in ADDITION to its bound button. Defaults to
+        /// ButtonOnly so a settings file written before triggers existed keeps behaving identically.
+        /// </summary>
+        public TriggerKind Trigger { get; set; } = TriggerKind.ButtonOnly;
+
+        /// <summary>Which flag to watch. Only meaningful when <see cref="Trigger"/> is Flag.</summary>
+        public FlagKind TriggerFlag { get; set; } = FlagKind.Yellow;
+
+        // Which session types an AUTOMATIC send is allowed in. Defaults to race only, so a new
+        // trigger cannot surprise you in practice. They do not affect button presses at all.
+        // All four false means "never send automatically" - a legitimate way to park a trigger.
+        public bool FireInPractice { get; set; } = false;
+        public bool FireInQualifying { get; set; } = false;
+        public bool FireInRace { get; set; } = true;
+        public bool FireInOther { get; set; } = false;
     }
 }
