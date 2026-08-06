@@ -1,3 +1,5 @@
+using System;
+
 namespace RaceNotifier.Settings
 {
     /// <summary>
@@ -59,6 +61,45 @@ namespace RaceNotifier.Settings
         public static bool IsIRacingOnly(FlagKind kind)
         {
             return kind >= FlagKind.Caution;
+        }
+
+        /// <summary>Driver-facing name for a flag. "Meatball" rather than "Orange" — that is what
+        /// a crew actually calls it, and it is unambiguous in a team message.</summary>
+        public static string DisplayName(FlagKind kind)
+        {
+            switch (kind)
+            {
+                case FlagKind.Green: return "Green";
+                case FlagKind.Yellow: return "Yellow";
+                case FlagKind.Blue: return "Blue";
+                case FlagKind.White: return "White";
+                case FlagKind.Black: return "Black";
+                case FlagKind.Orange: return "Meatball";
+                case FlagKind.Checkered: return "Checkered";
+                case FlagKind.Caution: return "Caution";
+                case FlagKind.TenToGo: return "10 to go";
+                case FlagKind.FiveToGo: return "5 to go";
+                case FlagKind.OneLapToGreen: return "One lap to green";
+                default: return kind.ToString();
+            }
+        }
+
+        /// <summary>
+        /// Names every flag currently raised in a flag bitmask, joined with " + ", or null when
+        /// none are. Used as the fallback for {flag} when the game leaves Flag_Name blank — which
+        /// iRacing does for the meatball, even though it does set Flag_Orange.
+        /// </summary>
+        public static string Describe(int flagBits)
+        {
+            if (flagBits == 0) return null;
+
+            string result = null;
+            foreach (FlagKind kind in Enum.GetValues(typeof(FlagKind)))
+            {
+                if ((flagBits & (1 << (int)kind)) == 0) continue;
+                result = result == null ? DisplayName(kind) : result + " + " + DisplayName(kind);
+            }
+            return result;
         }
     }
 }

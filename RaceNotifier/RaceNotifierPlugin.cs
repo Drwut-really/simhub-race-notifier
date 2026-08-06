@@ -158,31 +158,16 @@ namespace RaceNotifier
             var d = data.NewData;
             bool running = data.GameRunning && d != null;
 
-            // --- 1. Variable snapshot. Every field is discrete (flag / lap / position / last lap),
-            //        so this still allocates only when a value actually changed.
-            string flag = running ? (d.Flag_Name ?? "") : "";
-            int lap = running ? d.CurrentLap : 0;
-            int position = running ? d.Position : 0;
-            TimeSpan lastLap = running ? d.LastLapTime : TimeSpan.Zero;
-
-            var current = _telemetry;
-            if (current.GameRunning != running
-                || current.CurrentLap != lap
-                || current.Position != position
-                || current.LastLapTime != lastLap
-                || !string.Equals(current.FlagName, flag, StringComparison.Ordinal))
-            {
-                _telemetry = new TelemetrySnapshot(running, flag, lap, position, lastLap);
-            }
-
-            // --- 2. Trigger edges. TriggerState is a struct, so this allocates nothing per tick.
-            TriggerState state;
+            // --- 1. Read the flags once. They feed BOTH the {flag} variable and the trigger edges,
+            //        so the two can never disagree about what is out on track.
+            int flagBits = 0;
+            int pitLane = 0;
             if (running)
             {
-                int flagBits = TriggerState.PackFlags(
+                flagBits = TriggerState.PackFlags(
                     d.Flag_Green, d.Flag_Yellow, d.Flag_Blue, d.Flag_White,
                     d.Flag_Black, d.Flag_Orange, d.Flag_Checkered);
-                int pitLane = d.IsInPitLane;
+                pitLane = d.IsInPitLane;
 
                 // iRacing only: adds the caution/countdown bits the normalized layer has no
                 // equivalent for, and replaces IsInPitLane with the real OnPitRoad bool.
@@ -194,7 +179,30 @@ namespace RaceNotifier
                     flagBits |= extraFlags;
                     if (rawPitRoad >= 0) pitLane = rawPitRoad;
                 }
+            }
 
+            // --- 2. Variable snapshot. Every field is discrete (flags / lap / position / last lap),
+            //        so this still allocates only when a value actually changed.
+            string flag = running ? (d.Flag_Name ?? "") : "";
+            int lap = running ? d.CurrentLap : 0;
+            int position = running ? d.Position : 0;
+            TimeSpan lastLap = running ? d.LastLapTime : TimeSpan.Zero;
+
+            var current = _telemetry;
+            if (current.GameRunning != running
+                || current.CurrentLap != lap
+                || current.Position != position
+                || current.LastLapTime != lastLap
+                || current.FlagBits != flagBits
+                || !string.Equals(current.FlagName, flag, StringComparison.Ordinal))
+            {
+                _telemetry = new TelemetrySnapshot(running, flag, lap, position, lastLap, flagBits);
+            }
+
+            // --- 3. Trigger edges. TriggerState is a struct, so this allocates nothing per tick.
+            TriggerState state;
+            if (running)
+            {
                 var sessionKind = TriggerState.ClassifySession(d.SessionTypeName);
                 // enum.ToString() allocates a fresh string EVERY call, so doing it unconditionally
                 // here would allocate ~60 strings a second on the data thread for a value that

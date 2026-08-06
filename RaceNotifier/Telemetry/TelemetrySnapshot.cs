@@ -14,7 +14,7 @@ namespace RaceNotifier.Telemetry
     public sealed class TelemetrySnapshot
     {
         public static readonly TelemetrySnapshot Empty =
-            new TelemetrySnapshot(false, "", 0, 0, TimeSpan.Zero);
+            new TelemetrySnapshot(false, "", 0, 0, TimeSpan.Zero, 0);
 
         public bool GameRunning { get; }
         public string FlagName { get; }
@@ -22,14 +22,22 @@ namespace RaceNotifier.Telemetry
         public int Position { get; }
         public TimeSpan LastLapTime { get; }
 
+        /// <summary>
+        /// The same flag bitmask the trigger engine compares (bit = (int)FlagKind). Carried here so
+        /// {flag} can name the raised flag when the game leaves Flag_Name blank — iRacing does
+        /// exactly that for the meatball, even though it sets Flag_Orange.
+        /// </summary>
+        public int FlagBits { get; }
+
         public TelemetrySnapshot(bool gameRunning, string flagName, int currentLap, int position,
-                                 TimeSpan lastLapTime)
+                                 TimeSpan lastLapTime, int flagBits)
         {
             GameRunning = gameRunning;
             FlagName = flagName ?? "";
             CurrentLap = currentLap;
             Position = position;
             LastLapTime = lastLapTime;
+            FlagBits = flagBits;
         }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Threading;
+using RaceNotifier.Settings;
 using RaceNotifier.Telemetry;
 using Xunit;
 
@@ -9,10 +10,18 @@ namespace RaceNotifier.Tests
     public class MessageVariablesTests
     {
         private static TelemetrySnapshot Running(
-            string flag = "Green", int lap = 1, int position = 1, string lastLap = null)
+            string flag = "Green", int lap = 1, int position = 1, string lastLap = null,
+            int flagBits = 0)
         {
             return new TelemetrySnapshot(true, flag, lap, position,
-                lastLap == null ? TimeSpan.Zero : TimeSpan.Parse(lastLap));
+                lastLap == null ? TimeSpan.Zero : TimeSpan.Parse(lastLap), flagBits);
+        }
+
+        private static int Bits(params FlagKind[] flags)
+        {
+            int bits = 0;
+            foreach (var f in flags) bits |= 1 << (int)f;
+            return bits;
         }
 
         private static string Render(string text, TelemetrySnapshot snapshot)
@@ -84,6 +93,61 @@ namespace RaceNotifier.Tests
 
             Assert.Equal("Yellow, lap 12, P4, 1:32.456",
                 Render("{flag}, lap {lap}, P{position}, {laptime}", snap));
+        }
+
+        // ---------- {flag} falls back to the individual flag bits ----------
+        //
+        // Found on the rig, 2026-08-06: a meatball flag in iRacing raised Flag_Orange (the trigger
+        // fired correctly) but left Flag_Name blank, so the message read "Flag waved test -- none".
+        // Flag_Name is a coarse per-game label and cannot be relied on to cover every flag.
+
+        [Fact]
+        public void Flag_PrefersTheGamesOwnLabel()
+        {
+            Assert.Equal("Yellow", Render("{flag}", Running(flag: "Yellow", flagBits: Bits(FlagKind.Orange))));
+        }
+
+        [Fact]
+        public void Flag_FallsBackToTheRaisedFlagWhenTheLabelIsBlank()
+        {
+            Assert.Equal("Meatball", Render("{flag}", Running(flag: "", flagBits: Bits(FlagKind.Orange))));
+        }
+
+        [Theory]
+        [InlineData(FlagKind.Green, "Green")]
+        [InlineData(FlagKind.Yellow, "Yellow")]
+        [InlineData(FlagKind.Blue, "Blue")]
+        [InlineData(FlagKind.White, "White")]
+        [InlineData(FlagKind.Black, "Black")]
+        [InlineData(FlagKind.Orange, "Meatball")]
+        [InlineData(FlagKind.Checkered, "Checkered")]
+        [InlineData(FlagKind.Caution, "Caution")]
+        [InlineData(FlagKind.TenToGo, "10 to go")]
+        [InlineData(FlagKind.FiveToGo, "5 to go")]
+        [InlineData(FlagKind.OneLapToGreen, "One lap to green")]
+        public void Flag_NamesEveryFlagKind(FlagKind kind, string expected)
+        {
+            Assert.Equal(expected, Render("{flag}", Running(flag: "", flagBits: Bits(kind))));
+        }
+
+        [Fact]
+        public void Flag_JoinsMultipleRaisedFlags()
+        {
+            Assert.Equal("Yellow + Meatball",
+                Render("{flag}", Running(flag: "", flagBits: Bits(FlagKind.Yellow, FlagKind.Orange))));
+        }
+
+        [Fact]
+        public void Flag_BlankLabelAndNoFlags_IsNone()
+        {
+            Assert.Equal("none", Render("{flag}", Running(flag: "", flagBits: 0)));
+        }
+
+        [Fact]
+        public void Flag_NotRunning_IsNoneEvenWithStaleBits()
+        {
+            var stopped = new TelemetrySnapshot(false, "", 0, 0, TimeSpan.Zero, Bits(FlagKind.Yellow));
+            Assert.Equal("none", Render("{flag}", stopped));
         }
 
         // ---------- game not running ----------

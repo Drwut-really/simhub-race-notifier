@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using RaceNotifier.Settings;
 
 namespace RaceNotifier.Telemetry
 {
@@ -35,7 +36,7 @@ namespace RaceNotifier.Telemetry
             new VariableEntry(
                 "flag",
                 "current track flag (e.g. Yellow, Green, Checkered; \"none\" when clear)",
-                s => (s.GameRunning && !string.IsNullOrWhiteSpace(s.FlagName)) ? s.FlagName.Trim() : "none"),
+                s => ResolveFlag(s)),
 
             new VariableEntry(
                 "lap",
@@ -52,6 +53,21 @@ namespace RaceNotifier.Telemetry
                 "your last lap time, e.g. 1:32.456 (\"--\" before you complete a lap)",
                 s => FormatLapTime(s.GameRunning ? s.LastLapTime : TimeSpan.Zero)),
         };
+
+        /// <summary>
+        /// Resolves {flag}. Prefers the game's own Flag_Name label, but falls back to naming
+        /// whichever Flag_* bits are raised — iRacing sets Flag_Orange for a meatball while leaving
+        /// Flag_Name blank, which used to render the message as "none" even though the trigger for
+        /// that very flag had just fired.
+        /// </summary>
+        private static string ResolveFlag(TelemetrySnapshot s)
+        {
+            if (!s.GameRunning)
+                return "none";
+            if (!string.IsNullOrWhiteSpace(s.FlagName))
+                return s.FlagName.Trim();
+            return FlagKinds.Describe(s.FlagBits) ?? "none";
+        }
 
         /// <summary>
         /// Formats a lap as m:ss.fff. Hand-rolled rather than TimeSpan.ToString(@"m\:ss\.fff"),
