@@ -50,6 +50,21 @@ specific game's raw data (see next section); others aren't exposed at all.
 - **No "one to green," "10/5 to go," green-held, start-ready/set/go** race-control states.
 - `Flag_Name` is a coarse single label — good for a human-readable "current flag," not for logic that
   needs the exact race-control state.
+- **`Flag_Name` does not cover every flag it has a boolean for.** Confirmed on the rig 2026-08-06:
+  a meatball in iRacing sets `Flag_Orange = 1` while leaving `Flag_Name` **blank**, so a trigger
+  fired correctly while `{flag}` rendered "none". `{flag}` therefore falls back to naming whichever
+  `Flag_*` bits are raised (see `VariableCatalog.ResolveFlag`). Never assume `Flag_Name` is populated
+  just because the corresponding `Flag_*` int is.
+
+### Pit state (learned on the rig, 2026-08-06)
+- **`IsInPitLane` is 0 on the garage screen while `GameRunning` is already true.** Climbing into the
+  car raises a genuine `0 -> 1` edge that is indistinguishable from driving into the pit lane. Road
+  speed is the discriminator: you cannot enter the pit lane without having driven.
+- **A reset/tow teleports the car into its box**, raising the same edge, with the pre-reset speed
+  still reported for a frame or two afterwards — so speed alone cannot catch it. `IsInPit` (the
+  BOX, not the lane) is the discriminator: driving in passes through "in the lane, not yet in the
+  box", a teleport lands in both at once.
+- These two are why `TriggerState` carries `SpeedKmh` and `InPitBox` at all.
 
 ### Other notable gaps
 - **Weather:** only air & road temperature. No rain/precipitation, track wetness %, wind, humidity,

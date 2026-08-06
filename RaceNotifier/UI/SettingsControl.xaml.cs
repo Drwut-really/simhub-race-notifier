@@ -737,7 +737,8 @@ namespace RaceNotifier.UI
             var autoBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
             autoBody.Children.Add(RichLine(("Expand a message on the ", false), ("Messages", true), (" tab and pick something under ", false), ("Send automatically when", true), (". The message still works on its bound button as well.", false)));
             autoBody.Children.Add(RichLine(("Triggers fire on the ", false), ("change", true), (", not the state. A yellow that stays out sends once, not every second.", false)));
-            autoBody.Children.Add(RichLine(("The first reading after the game starts is only used as a starting point, so loading into your pit box never sends \"I'm entering the pit lane\". The same reset happens when you change session.", false)));
+            autoBody.Children.Add(RichLine(("Getting into the car", true), (" never sends \"entering the pit lane\", even though the car is sat in the box at that moment — a pit entry only counts once you've actually driven. ", false), ("Resetting or being towed to the pits", true), (" doesn't count either: a reset drops you straight into your box, while driving in passes through the pit lane first.", false)));
+            autoBody.Children.Add(RichLine(("Leaving", true), (" the pits always counts, including the first time you pull out at the start of a session.", false)));
             autoBody.Children.Add(RichLine(("\"I beat my best lap\"", true), (" means your own session best got faster — so the first timed lap of a session doesn't send.", false)));
             autoBody.Children.Add(RichLine(("Automatic sends are at least ", false), (Notifications.NotificationDispatcher.TriggerCooldownFloorSeconds + " seconds apart", true), (", even if you set a lower cooldown.", false)));
             autoBody.Children.Add(RichLine(("Replays and spectating are muted by default — turn them on under ", false), ("General", true), (" if you want them.", false)));

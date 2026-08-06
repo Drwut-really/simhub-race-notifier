@@ -53,7 +53,7 @@ You can also include variables in a message. Race Notifier replaces them with li
 
 | Variable | Fills in |
 | --- | --- |
-| `{flag}` | The current track flag, or `none` when the track is clear. |
+| `{flag}` | The current track flag, or `none` when the track is clear. Shows the flag's own name (e.g. `Meatball`) even in games that don't provide a label for it, and joins several with `+`. |
 | `{lap}` | The lap you are on. |
 | `{position}` | Your race position. |
 | `{laptime}` | Your last lap time, like `1:32.456`. Shows `--` until you complete a lap. |
@@ -119,7 +119,9 @@ The message still works on its bound button as well. You do not have to choose.
 ### Things Worth Knowing
 
 - **Triggers fire on the change, not the state.** A yellow that stays out for five laps sends once, not every second.
-- **Loading into your pit box does not send "entering pit".** The first reading after the game starts is only used as a starting point. The same reset happens when you change session.
+- **Getting into the car does not send "entering pit"**, even though the car is sitting in the pit box at that moment. Race Notifier only counts a pit entry once you have actually driven.
+- **Resetting or being towed to the pits does not send "entering pit"** either. A reset drops you straight into your box; driving in passes through the pit lane first, and that is how Race Notifier tells them apart.
+- **Leaving the pits always counts**, including the first time you pull out of your box at the start of a session.
 - **"I beat my best lap" needs a lap to beat.** The first timed lap of a session does not send.
 - **Automatic sends are at least 5 seconds apart**, even if you set a lower cooldown. This stops a flickering value from spamming your team.
 - **New messages start as Race only.** If you are testing in a practice session, tick **Practice** or nothing will send.
