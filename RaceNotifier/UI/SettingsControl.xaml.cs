@@ -644,7 +644,9 @@ namespace RaceNotifier.UI
             notes.Children.Add(new TextBlock { Text = "Notes", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
             notes.Children.Add(RichLine(("•  ", false), ("Plugin enabled", true), (" (top) mutes everything when off.", false)));
             notes.Children.Add(RichLine(("•  ", false), ("Cooldown", true), (" ignores rapid repeat presses.", false)));
-            notes.Children.Add(RichLine(("•  Use ", false), ("{flag}", true), (" in a message to insert the live track flag.", false)));
+            notes.Children.Add(RichLine(("•  Use ", false), ("{flag}", true), (", ", false), ("{lap}", true), (", ", false), ("{position}", true), (" or ", false), ("{laptime}", true), (" to insert live telemetry.", false)));
+            notes.Children.Add(RichLine(("•  ", false), ("Automatic messages", true), (" — a message can send itself on a flag, pit entry/exit or a personal best. Set it per message.", false)));
+            notes.Children.Add(RichLine(("•  Up to ", false), ("10 messages", true), (". Every slot is bindable from the moment you add it — no restart.", false)));
             notes.Children.Add(RichLine(("•  Dashboard props ", false), ("LastSendStatus", true), ("; events ", false), ("MessageSent", true), ("/", false), ("MessageFailed", true), (" drive sounds/LEDs.", false)));
             Grid.SetColumn(notes, 1);
             cols.Children.Add(notes);
@@ -656,10 +658,28 @@ namespace RaceNotifier.UI
             // Variables example.
             var varsBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  Box now, flag {flag}", Margin = new Thickness(0, 0, 0, 2) });
-            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     Box now, flag Yellow   (\"none\" when clear)" });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     Box now, flag Yellow   (\"none\" when clear)", Margin = new Thickness(0, 0, 0, 8) });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  PB! {laptime} on lap {lap}, P{position}", Margin = new Thickness(0, 0, 0, 2) });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     PB! 1:32.456 on lap 12, P4", Margin = new Thickness(0, 0, 0, 8) });
+            varsBody.Children.Add(new TextBlock { Text = "{laptime} shows \"--\" until you complete a lap. Unknown variables are left exactly as you typed them.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
             HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
-                new TextBlock { Text = "Variables — using {flag}", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = "Variables — {flag}, {lap}, {position}, {laptime}", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
                 varsBody, false)));
+
+            // Automatic messages example.
+            var autoBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
+            autoBody.Children.Add(RichLine(("Expand a message on the ", false), ("Messages", true), (" tab and pick something under ", false), ("Send automatically when", true), (". The message still works on its bound button as well.", false)));
+            autoBody.Children.Add(RichLine(("Triggers fire on the ", false), ("change", true), (", not the state. A yellow that stays out sends once, not every second.", false)));
+            autoBody.Children.Add(RichLine(("The first reading after the game starts is only used as a starting point, so loading into your pit box never sends \"I'm entering the pit lane\". The same reset happens when you change session.", false)));
+            autoBody.Children.Add(RichLine(("\"I beat my best lap\"", true), (" means your own session best got faster — so the first timed lap of a session doesn't send.", false)));
+            autoBody.Children.Add(RichLine(("Automatic sends are at least ", false), (Notifications.NotificationDispatcher.TriggerCooldownFloorSeconds + " seconds apart", true), (", even if you set a lower cooldown.", false)));
+            autoBody.Children.Add(RichLine(("Replays and spectating are muted by default — turn them on under ", false), ("General", true), (" if you want them.", false)));
+            autoBody.Children.Add(RichLine(("New messages start as ", false), ("Race only", true), (". If you're testing in practice, tick ", false), ("Practice", true), (" or nothing will send.", false)));
+            autoBody.Children.Add(RichLine(("The four ", false), ("(iRacing)", true), (" flags — caution and the 10/5/one-lap countdowns — have no equivalent in other sims and stay silent there. There is no ", false), ("red flag", true), (" in SimHub's portable telemetry.", false)));
+            autoBody.Children.Add(RichLine(("Troubleshooting: put ", false), ("TriggerArmed", true), (", ", false), ("SessionKind", true), (", ", false), ("LastTriggerFired", true), (" and ", false), ("IRacingRawActive", true), (" on a dashboard to see exactly what the plugin thinks is happening.", false)));
+            HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
+                new TextBlock { Text = "Automatic messages — flags, pits, personal bests", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
+                autoBody, false)));
 
             // Binding example.
             var bindBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
