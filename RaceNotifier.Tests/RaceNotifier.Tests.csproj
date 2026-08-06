@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>RaceNotifier.Tests</RootNamespace>
+    <AssemblyName>RaceNotifier.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!--
+    The pure layer is LINKED, not ProjectReference'd. RaceNotifier.csproj is a legacy WPF project
+    that needs PresentationBuildTasks and $(SIMHUB_INSTALL_PATH), and its post-build step XCOPYs
+    into the SimHub folder - none of which should happen when running unit tests.
+
+    Linking the sources instead means the test build needs no SimHub install, no WPF targets, and
+    works under plain `dotnet test`. It also ENFORCES the architectural rule: if anyone adds a
+    SimHub, GameReaderCommon, iRacingSDK or WPF dependency to Telemetry\ or Settings\, this project
+    stops compiling immediately. That is a stronger guard than a runtime test could ever be.
+  -->
+  <ItemGroup>
+    <Compile Include="..\RaceNotifier\Telemetry\*.cs" LinkBase="Linked\Telemetry" />
+    <Compile Include="..\RaceNotifier\Settings\*.cs" LinkBase="Linked\Settings" />
+  </ItemGroup>
+
+</Project>

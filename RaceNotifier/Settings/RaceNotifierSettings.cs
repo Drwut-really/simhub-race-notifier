@@ -9,6 +9,13 @@ namespace RaceNotifier.Settings
     /// </summary>
     public class RaceNotifierSettings
     {
+        /// <summary>
+        /// Hard cap on message presets. Init registers exactly this many bindable SimHub actions
+        /// (SendMessage1..MaxMessages), so an ActionIndex outside 1..MaxMessages has no button.
+        /// Fixing the pool at this size is what removes the old grow-at-runtime + restart dance.
+        /// </summary>
+        public const int MaxMessages = 10;
+
         /// <summary>Master switch. When false the dispatcher drops every send (the plugin stays loaded).</summary>
         public bool PluginEnabled { get; set; } = true;
 
@@ -45,6 +52,12 @@ namespace RaceNotifier.Settings
                 p.ActionIndex = NextFreeActionIndex(used);
                 used.Add(p.ActionIndex);
             }
+        }
+
+        /// <summary>True when another message can be added without exceeding <see cref="MaxMessages"/>.</summary>
+        public bool CanAddPreset()
+        {
+            return Presets != null && Presets.Count < MaxMessages;
         }
 
         /// <summary>
