@@ -91,14 +91,5 @@ namespace RaceNotifier.Settings
             return 0;
         }
 
-        /// <summary>Highest assigned ActionIndex among presets, or 0 if there are none.</summary>
-        public int MaxActionIndex()
-        {
-            return Presets
-                .Where(p => p != null)
-                .Select(p => p.ActionIndex)
-                .DefaultIfEmpty(0)
-                .Max();
-        }
     }
 }
