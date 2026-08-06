@@ -31,6 +31,7 @@ internal static class Program
         failures += Run("empty settings", BuildEmpty);
         failures += Run("one of each trigger + iRacing flag + no-sessions warning", BuildFull);
         failures += Run("at the 10-message cap", BuildAtCap);
+        failures += Run("corrupt persisted enums and null nested lists", BuildCorrupt);
 
         Console.WriteLine();
         Console.WriteLine("Dispatcher (real HTTP, real background thread):");
@@ -104,6 +105,32 @@ internal static class Program
         s.Destinations.Add(new Destination { Name = "D", Type = DestinationType.Discord, DiscordWebhookUrl = "https://example.invalid/hook" });
         for (int i = 1; i <= RaceNotifierSettings.MaxMessages; i++)
             s.Presets.Add(Preset(i, "Message " + i, TriggerKind.EnteringPit, FlagKind.Yellow, s.Destinations[0].Id));
+        return s;
+    }
+
+    /// <summary>
+    /// What a hand-edited or partially-written settings JSON produces. C# does not range-check
+    /// enums on deserialization, and a "TargetDestinationIds": null in the file leaves the list
+    /// null because the property initializer only runs at construction. The panel must open
+    /// anyway - a settings screen that throws is a settings screen you cannot use to fix the file.
+    /// </summary>
+    private static RaceNotifierSettings BuildCorrupt()
+    {
+        var s = new RaceNotifierSettings();
+        s.Destinations.Add(new Destination { Name = "D", Type = DestinationType.Discord, DiscordWebhookUrl = "https://example.invalid/hook" });
+
+        var badFlag = new Preset { ActionIndex = 1, Name = "Bad flag", Enabled = true, Text = "x", Trigger = TriggerKind.Flag };
+        badFlag.TriggerFlag = (FlagKind)32;
+        s.Presets.Add(badFlag);
+
+        var badKind = new Preset { ActionIndex = 2, Name = "Bad kind", Enabled = true, Text = "x" };
+        badKind.Trigger = (TriggerKind)99;
+        s.Presets.Add(badKind);
+
+        var nullTargets = new Preset { ActionIndex = 3, Name = "Null targets", Enabled = true, Text = "x", Trigger = TriggerKind.EnteringPit };
+        nullTargets.TargetDestinationIds = null;
+        s.Presets.Add(nullTargets);
+
         return s;
     }
 

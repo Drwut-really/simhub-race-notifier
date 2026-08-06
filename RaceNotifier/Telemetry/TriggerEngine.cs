@@ -87,7 +87,14 @@ namespace RaceNotifier.Telemetry
             // suppressed (replay, spectating, automatic messages off) must be consumed here, or it
             // would fire the moment the gate opens and report something long past.
             _prevFlagBits = state.FlagBits;
-            _prevBestLap = state.BestLapTime;
+
+            // Keep the last USABLE best. A transient 0 or sentinel would otherwise poison the
+            // baseline, and because an improvement requires a usable previous best, the next
+            // genuine personal best would be swallowed - the trigger would quietly stop working
+            // for the rest of the session with no visible cause. A legitimate reset arrives with a
+            // session change, which re-baselines through Rearm anyway.
+            if (IsUsableLap(state.BestLapTime))
+                _prevBestLap = state.BestLapTime;
 
             if (plan == null || !plan.AutoMessagesEnabled) return 0;
             if (state.IsReplay && !plan.AllowDuringReplay) return 0;

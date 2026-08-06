@@ -501,9 +501,12 @@ namespace RaceNotifier.UI
                 noSessionWarn.Visibility = (auto && !anySession) ? Visibility.Visible : Visibility.Collapsed;
 
                 headerAuto.Visibility = autoVis;
+                // Array.IndexOf returns -1 for a value not in the list, and settings are
+                // hand-editable JSON that C# does not range-check on deserialization. Indexing
+                // directly would throw and take the whole settings panel down on open.
                 headerAuto.Text = "  ⏱ " + (isFlag
-                    ? FlagLabels[Array.IndexOf(FlagOrder, preset.TriggerFlag)]
-                    : TriggerLabels[Array.IndexOf(TriggerOrder, preset.Trigger)]);
+                    ? LabelAt(FlagLabels, Array.IndexOf(FlagOrder, preset.TriggerFlag), "flag")
+                    : LabelAt(TriggerLabels, Array.IndexOf(TriggerOrder, preset.Trigger), "automatic"));
             };
 
             // Set the selection BEFORE subscribing. RebuildMessages() constructs every row, and a
@@ -534,6 +537,12 @@ namespace RaceNotifier.UI
             WireSessionCheck(qualifying, v => preset.FireInQualifying = v, sync);
             WireSessionCheck(race, v => preset.FireInRace = v, sync);
             WireSessionCheck(other, v => preset.FireInOther = v, sync);
+        }
+
+        /// <summary>Safe label lookup — an unrecognised persisted enum falls back instead of throwing.</summary>
+        private static string LabelAt(string[] labels, int index, string fallback)
+        {
+            return (index >= 0 && index < labels.Length) ? labels[index] : fallback;
         }
 
         private void WireSessionCheck(CheckBox box, Action<bool> set, Action sync)

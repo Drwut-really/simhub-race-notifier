@@ -407,12 +407,48 @@ namespace RaceNotifier.Tests
         }
 
         [Fact]
-        public void ASlowerLap_LeavesTheBestAlone_AndDoesNotFire()
+        public void AnUnchangedBest_DoesNotFire()
         {
             var plan = Plan(Rule(1, TriggerKind.FastestLap));
             Arm(plan, State(bestLap: "0:01:32.456"));
 
             Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        [Fact]
+        public void ABestThatGotWorse_DoesNotFire()
+        {
+            // Shouldn't happen, but a reader that recomputes the session best upward must not be
+            // read as an improvement.
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(0, Tick(State(bestLap: "0:01:35.000"), plan));
+        }
+
+        /// <summary>
+        /// A single unusable sample must not poison the baseline. If a transient 0 overwrote the
+        /// stored best, the NEXT genuine personal best would be silently swallowed - the trigger
+        /// would just stop working for the rest of the session with no visible cause.
+        /// </summary>
+        [Fact]
+        public void ATransientZero_DoesNotSwallowTheNextPersonalBest()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(0, Tick(State(bestLap: null), plan));          // blip
+            Assert.Equal(1, Tick(State(bestLap: "0:01:31.900"), plan)); // real PB, must still fire
+        }
+
+        [Fact]
+        public void ATransientSentinel_DoesNotSwallowTheNextPersonalBest()
+        {
+            var plan = Plan(Rule(1, TriggerKind.FastestLap));
+            Arm(plan, State(bestLap: "0:01:32.456"));
+
+            Assert.Equal(0, Tick(State(bestLap: "1.00:00:00"), plan));
+            Assert.Equal(1, Tick(State(bestLap: "0:01:31.900"), plan));
         }
 
         [Fact]

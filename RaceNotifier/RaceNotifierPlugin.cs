@@ -38,6 +38,10 @@ namespace RaceNotifier
         private volatile string _lastTriggerMatched = "none";
         private volatile string _lastSessionKind = "unknown";
 
+        // Data-thread only: the last classified session, so the string above is rebuilt on change
+        // rather than every tick.
+        private SessionKind _sessionKind = (SessionKind)(-1);
+
         /// <summary>Latest telemetry snapshot used to resolve message variables like {flag}.</summary>
         public TelemetrySnapshot CurrentTelemetry => _telemetry;
 
@@ -192,7 +196,14 @@ namespace RaceNotifier
                 }
 
                 var sessionKind = TriggerState.ClassifySession(d.SessionTypeName);
-                _lastSessionKind = sessionKind.ToString();
+                // enum.ToString() allocates a fresh string EVERY call, so doing it unconditionally
+                // here would allocate ~60 strings a second on the data thread for a value that
+                // changes a handful of times per session.
+                if (sessionKind != _sessionKind)
+                {
+                    _sessionKind = sessionKind;
+                    _lastSessionKind = sessionKind.ToString();
+                }
 
                 state = new TriggerState(true, data.SessionId, d.SessionTypeName, sessionKind,
                                          d.IsGameReplay, d.Spectating, flagBits, pitLane, d.BestLapTime);

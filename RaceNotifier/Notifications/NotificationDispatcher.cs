@@ -133,9 +133,12 @@ namespace RaceNotifier.Notifications
                 _lastFireUtc[idx] = DateTime.UtcNow;
             }
 
-            var targets = settings.Destinations
-                .Where(d => preset.TargetDestinationIds.Contains(d.Id))
-                .ToList();
+            // Null-tolerant: an automatic fire skips EnsureInitialized (it is a writer and this may
+            // be the data thread), so this cannot assume the list has been normalized.
+            var wanted = preset.TargetDestinationIds;
+            var targets = wanted == null
+                ? new List<Destination>()
+                : settings.Destinations.Where(d => wanted.Contains(d.Id)).ToList();
             if (targets.Count == 0)
             {
                 SimHub.Logging.Current.Info("[RaceNotifier]   -> ignored: message " + idx + " has no destination selected (tick a box under \"Send to\").");

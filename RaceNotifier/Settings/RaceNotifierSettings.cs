@@ -69,6 +69,13 @@ namespace RaceNotifier.Settings
             var used = new HashSet<int>();
             foreach (var p in Presets)
             {
+                // A JSON file containing "TargetDestinationIds": null deserializes to a null list -
+                // the property initializer only runs at construction. The dispatcher calls
+                // .Contains on it from a SimHub action callback that is NOT wrapped in try/catch,
+                // so leaving it null throws straight into SimHub's input handling.
+                if (p.TargetDestinationIds == null)
+                    p.TargetDestinationIds = new List<string>();
+
                 if (p.ActionIndex >= 1 && p.ActionIndex <= MaxMessages && used.Add(p.ActionIndex))
                     continue; // already valid, in range and unique
                 p.ActionIndex = NextFreeActionIndex(used);
