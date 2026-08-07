@@ -59,11 +59,23 @@ namespace RaceNotifier.Notifications
         }
 
         /// <summary>
-        /// Called from the SimHub action callback. <paramref name="idx"/> is the preset's ActionIndex.
-        /// <paramref name="phase"/> is "press" today (the action's release / actionEnd is a no-op); it is
-        /// included for logging. The per-preset cooldown below guards against rapid repeat presses.
+        /// Smallest gap allowed between AUTOMATIC sends of the same message. Button presses are
+        /// deliberately exempt — you asked for those explicitly, so they honor only your own cooldown.
         /// </summary>
-        public void FireByActionIndex(int idx, string phase = "press")
+        public const double TriggerCooldownFloorSeconds = 5.0;
+
+        /// <summary>
+        /// Called from the SimHub action callback, and from DataUpdate for an automatic trigger.
+        /// <paramref name="idx"/> is the preset's ActionIndex. <paramref name="phase"/> is "press"
+        /// for a bound button and "trigger" for an automatic send; it is included for logging.
+        /// </summary>
+        /// <param name="automatic">
+        /// True for a telemetry-driven send. Raises the cooldown to at least
+        /// <see cref="TriggerCooldownFloorSeconds"/>, and skips EnsureInitialized — that method is a
+        /// WRITER (RemoveAll, index reassignment) and an automatic fire arrives on SimHub's data
+        /// thread, which must never mutate the settings lists while the UI may be reading them.
+        /// </param>
+        public void FireByActionIndex(int idx, string phase = "press", bool automatic = false)
         {
             var settings = _getSettings();
             if (settings == null)
@@ -71,7 +83,8 @@ namespace RaceNotifier.Notifications
                 SimHub.Logging.Current.Info("[RaceNotifier] SendMessage" + idx + " fired, but settings are null — ignored.");
                 return;
             }
-            settings.EnsureInitialized();
+            if (!automatic)
+                settings.EnsureInitialized();
 
             // One line per press/release so the whole path is visible in SimHub.txt.
             SimHub.Logging.Current.Info("[RaceNotifier] SendMessage" + idx + " fired (" + phase + ").");
@@ -100,21 +113,32 @@ namespace RaceNotifier.Notifications
                 return;
             }
 
-            // Per-preset cooldown, keyed by the stable ActionIndex.
+            // Per-preset cooldown, keyed by the stable ActionIndex. Automatic sends get a hard floor
+            // so a flapping telemetry value cannot spam a team channel. The key is shared with button
+            // presses on purpose: one message, one cooldown clock.
+            double cooldown = automatic
+                ? Math.Max(preset.CooldownSeconds, TriggerCooldownFloorSeconds)
+                : preset.CooldownSeconds;
+
             lock (_cooldownLock)
             {
                 if (_lastFireUtc.TryGetValue(idx, out var last) &&
-                    (DateTime.UtcNow - last).TotalSeconds < preset.CooldownSeconds)
+                    (DateTime.UtcNow - last).TotalSeconds < cooldown)
                 {
-                    SimHub.Logging.Current.Info("[RaceNotifier]   -> ignored: message " + idx + " is on cooldown (" + preset.CooldownSeconds + "s).");
+                    SimHub.Logging.Current.Info("[RaceNotifier]   -> ignored: message " + idx
+                        + " is on cooldown (" + cooldown + "s"
+                        + (automatic && cooldown > preset.CooldownSeconds ? ", automatic floor" : "") + ").");
                     return;
                 }
                 _lastFireUtc[idx] = DateTime.UtcNow;
             }
 
-            var targets = settings.Destinations
-                .Where(d => preset.TargetDestinationIds.Contains(d.Id))
-                .ToList();
+            // Null-tolerant: an automatic fire skips EnsureInitialized (it is a writer and this may
+            // be the data thread), so this cannot assume the list has been normalized.
+            var wanted = preset.TargetDestinationIds;
+            var targets = wanted == null
+                ? new List<Destination>()
+                : settings.Destinations.Where(d => wanted.Contains(d.Id)).ToList();
             if (targets.Count == 0)
             {
                 SimHub.Logging.Current.Info("[RaceNotifier]   -> ignored: message " + idx + " has no destination selected (tick a box under \"Send to\").");

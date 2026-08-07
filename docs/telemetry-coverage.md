@@ -50,6 +50,21 @@ specific game's raw data (see next section); others aren't exposed at all.
 - **No "one to green," "10/5 to go," green-held, start-ready/set/go** race-control states.
 - `Flag_Name` is a coarse single label — good for a human-readable "current flag," not for logic that
   needs the exact race-control state.
+- **`Flag_Name` does not cover every flag it has a boolean for.** Confirmed on the rig 2026-08-06:
+  a meatball in iRacing sets `Flag_Orange = 1` while leaving `Flag_Name` **blank**, so a trigger
+  fired correctly while `{flag}` rendered "none". `{flag}` therefore falls back to naming whichever
+  `Flag_*` bits are raised (see `VariableCatalog.ResolveFlag`). Never assume `Flag_Name` is populated
+  just because the corresponding `Flag_*` int is.
+
+### Pit state (learned on the rig, 2026-08-06)
+- **`IsInPitLane` is 0 on the garage screen while `GameRunning` is already true.** Climbing into the
+  car raises a genuine `0 -> 1` edge that is indistinguishable from driving into the pit lane. Road
+  speed is the discriminator: you cannot enter the pit lane without having driven.
+- **A reset/tow teleports the car into its box**, raising the same edge, with the pre-reset speed
+  still reported for a frame or two afterwards — so speed alone cannot catch it. `IsInPit` (the
+  BOX, not the lane) is the discriminator: driving in passes through "in the lane, not yet in the
+  box", a teleport lands in both at once.
+- These two are why `TriggerState` carries `SpeedKmh` and `InPitBox` at all.
 
 ### Other notable gaps
 - **Weather:** only air & road temperature. No rain/precipitation, track wetness %, wind, humidity,
@@ -65,19 +80,44 @@ specific game's raw data (see next section); others aren't exposed at all.
 - **Session state machine:** `SessionTypeName` + flags only; no clean gridding/pace/racing/cooldown phase.
 - **Pit service selections** (fuel added, tyres changed) aren't exposed; only `LastPitStopDuration`.
 
-## How SimHub fills some gaps (and why we're not using it)
+## How SimHub fills some gaps, and how far we now use it
 
-SimHub exposes each game's **raw SDK data** under `DataCorePlugin.GameRawData.*` (e.g. iRacing's full
-`irsdk` telemetry, including the `SessionFlags` bitfield with ~25 flag states, `PlayerCarMyIncidentCount`,
-weather, etc.). That can fill many gaps **but**:
-- It is **game-specific** — `GameRawData` shapes differ per sim, so a message variable built on it would
-  only work for one game and break for others.
-- It bypasses the normalized layer, which is exactly the "native, portable" guarantee we want.
+SimHub exposes each game's **raw SDK data**. For iRacing that is reachable from a plugin via
+`StatusDataBase.GetRawDataObject()`, which returns an `iRacingSDK.DataSample` — and SimHub already
+ships `iRacingSDK.dll` in its own install folder, so **no third-party plugin is involved**.
 
-**Decision for Race Notifier:** variables resolve only from the **normalized** `StatusDataBase`. That
-keeps `{flag}` working across every SimHub-supported game. The trade-off is the coarseness above — most
-importantly, **no Red flag** and no waving/penalty distinctions. If those are ever needed, they'd require
-opting into game-specific raw data per game (a separate, larger feature).
+**Decision, superseding the original "normalized only" rule (v0.2.0).**
+
+Message **variables** still resolve only from the normalized `StatusDataBase`, so `{flag}`, `{lap}`,
+`{position}` and `{laptime}` work identically in every SimHub-supported game.
+
+**Automatic triggers** additionally use iRacing raw data where the normalized layer has no equivalent
+at all. This is a deliberate, narrow reversal:
+
+| Raw value | Used for | Why the normalized layer can't |
+| --- | --- | --- |
+| `SessionFlags & (caution\|cautionWaving)` | `Caution` trigger | Normalized has one `Flag_Yellow` boolean; it cannot tell a full-course caution from a local yellow. |
+| `SessionFlags & tenToGo / fiveToGo / oneLapToGreen` | Countdown triggers | No normalized equivalent whatsoever. |
+| `OnPitRoad` (a real `Boolean`) | Pit entry/exit | `IsInPitLane` is an `Int32` whose semantics vary per game reader. |
+
+Constraints that keep this honest:
+- **Isolated.** All raw access lives in `RaceNotifier/IRacingRawReader.cs`. `Telemetry\` and
+  `Settings\` stay free of SimHub and iRacing types, which is what keeps the trigger engine unit
+  testable with no sim installed. The test project enforces it by linking those sources.
+- **Fail-soft.** Detection is by cast, not game name. Any failure — including a future SimHub
+  dropping `iRacingSDK.dll` — latches the layer off and degrades to normalized-only. It never throws
+  on the data thread.
+- **Additive only.** The seven portable flags always come from the normalized `Flag_*` ints, even on
+  iRacing. Raw only *adds* the four bits above, so edge semantics are identical across sims.
+- **Not used for session type.** `SessionState` reports `Racing` during a *practice* session too, so
+  it cannot distinguish a race from practice. The Practice/Qualifying/Race/Other filter therefore
+  still classifies `SessionTypeName`.
+
+**Still unavailable to non-iRacing sims:** red flag, waving vs. standing yellow, penalties, incident
+counts, weather beyond air/road temp. Those would each need their own per-game raw adapter.
+
+`SessionFlags` carries all 25 iRacing states, so `red`, `yellowWaving`, `debris`, `crossed`, `furled`
+and `repair` are each roughly a one-line addition to `FlagKind` plus a bit mapping.
 
 ## Currently supported message variables
 
@@ -87,6 +127,13 @@ are left as written). The list is the single source in `RaceNotifier/Telemetry/V
 | Variable | Fills in | Source |
 | --- | --- | --- |
 | `{flag}` | current track flag (Yellow, Green, Checkered…; `none` when clear or the game isn't running) | `StatusDataBase.Flag_Name` |
+| `{lap}` | current lap number (`0` when the game isn't running) | `StatusDataBase.CurrentLap` |
+| `{position}` | current race position (`0` when the game isn't running) | `StatusDataBase.Position` |
+| `{laptime}` | last lap time as `m:ss.fff` (`--` before a lap is completed) | `StatusDataBase.LastLapTime` |
+
+Every variable source must be a **discrete** value. `TelemetrySnapshot` is only reallocated when one
+of its fields changes, so a continuously-varying source (`CurrentLapTime`, speed, fuel) would make
+the ~60 Hz `DataUpdate` allocate on every tick. Adding one means rethinking that, not just adding a row.
 
 Adding a native variable is one `VariableEntry` row in the catalog — it appears in both the message
 substitution and the settings-UI variables block automatically.

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using RaceNotifier.Settings;
 
 namespace RaceNotifier.Telemetry
 {
@@ -34,8 +36,55 @@ namespace RaceNotifier.Telemetry
             new VariableEntry(
                 "flag",
                 "current track flag (e.g. Yellow, Green, Checkered; \"none\" when clear)",
-                s => (s.GameRunning && !string.IsNullOrWhiteSpace(s.FlagName)) ? s.FlagName.Trim() : "none"),
+                s => ResolveFlag(s)),
+
+            new VariableEntry(
+                "lap",
+                "current lap number (0 when the game isn't running)",
+                s => s.GameRunning ? s.CurrentLap.ToString(CultureInfo.InvariantCulture) : "0"),
+
+            new VariableEntry(
+                "position",
+                "current race position (0 when the game isn't running)",
+                s => s.GameRunning ? s.Position.ToString(CultureInfo.InvariantCulture) : "0"),
+
+            new VariableEntry(
+                "laptime",
+                "your last lap time, e.g. 1:32.456 (\"--\" before you complete a lap)",
+                s => FormatLapTime(s.GameRunning ? s.LastLapTime : TimeSpan.Zero)),
         };
+
+        /// <summary>
+        /// Resolves {flag}. Prefers the game's own Flag_Name label, but falls back to naming
+        /// whichever Flag_* bits are raised — iRacing sets Flag_Orange for a meatball while leaving
+        /// Flag_Name blank, which used to render the message as "none" even though the trigger for
+        /// that very flag had just fired.
+        /// </summary>
+        private static string ResolveFlag(TelemetrySnapshot s)
+        {
+            if (!s.GameRunning)
+                return "none";
+            if (!string.IsNullOrWhiteSpace(s.FlagName))
+                return s.FlagName.Trim();
+            return FlagKinds.Describe(s.FlagBits) ?? "none";
+        }
+
+        /// <summary>
+        /// Formats a lap as m:ss.fff. Hand-rolled rather than TimeSpan.ToString(@"m\:ss\.fff"),
+        /// which silently DROPS the hours component — a 1h01m lap would render as "1:02.003".
+        /// Always invariant, so a decimal-comma locale can't produce "1:32,456".
+        /// </summary>
+        private static string FormatLapTime(TimeSpan lap)
+        {
+            if (lap <= TimeSpan.Zero)
+                return "--";
+
+            int totalMinutes = (int)lap.TotalMinutes;
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}:{1:00}.{2:000}",
+                totalMinutes, lap.Seconds, lap.Milliseconds);
+        }
 
         // Array.AsReadOnly wraps the array in a ReadOnlyCollection, so callers can't cast back and mutate.
         private static readonly IReadOnlyList<VariableEntry> _entriesView = Array.AsReadOnly(_entries);

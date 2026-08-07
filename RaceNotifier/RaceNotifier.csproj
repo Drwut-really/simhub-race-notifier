@@ -35,6 +35,16 @@
       <HintPath>$(SIMHUB_INSTALL_PATH)GameReaderCommon.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <!--
+      Bundled by SimHub in its own install folder. Used ONLY by IRacingRawReader, to reach the
+      iRacing SessionFlags/SessionState/OnPitRoad that the normalized layer has no equivalent for.
+      Private=False like every other SimHub reference: copying it to the output would XCOPY a
+      duplicate back into SimHub's folder and cause an assembly-identity conflict.
+    -->
+    <Reference Include="iRacingSDK">
+      <HintPath>$(SIMHUB_INSTALL_PATH)iRacingSDK.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="SimHub.Plugins">
       <HintPath>$(SIMHUB_INSTALL_PATH)SimHub.Plugins.dll</HintPath>
       <Private>False</Private>
@@ -76,13 +86,18 @@
     <Compile Include="Notifications\INotifier.cs" />
     <Compile Include="Notifications\NotificationDispatcher.cs" />
     <Compile Include="Notifications\SendOutcome.cs" />
+    <Compile Include="IRacingRawReader.cs" />
     <Compile Include="RaceNotifierPlugin.cs" />
     <Compile Include="Settings\Destination.cs" />
     <Compile Include="Settings\Preset.cs" />
     <Compile Include="Settings\PresetValidation.cs" />
     <Compile Include="Settings\RaceNotifierSettings.cs" />
+    <Compile Include="Settings\TriggerKind.cs" />
     <Compile Include="Telemetry\TelemetrySnapshot.cs" />
     <Compile Include="Telemetry\MessageVariables.cs" />
+    <Compile Include="Telemetry\TriggerEngine.cs" />
+    <Compile Include="Telemetry\TriggerPlan.cs" />
+    <Compile Include="Telemetry\TriggerState.cs" />
     <Compile Include="Telemetry\VariableCatalog.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="UI\PluginIcon.cs" />

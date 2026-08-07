@@ -32,6 +32,9 @@ namespace RaceNotifier.UI
                 SenderNameBox.Text = _plugin.Settings.SenderName ?? "";
                 PrefixCheck.IsChecked = _plugin.Settings.PrefixSenderName;
                 PluginEnabledCheck.IsChecked = _plugin.Settings.PluginEnabled;
+                AutoMessagesCheck.IsChecked = _plugin.Settings.AutoMessagesEnabled;
+                AllowReplayCheck.IsChecked = _plugin.Settings.AllowAutoDuringReplay;
+                AllowSpectateCheck.IsChecked = _plugin.Settings.AllowAutoWhileSpectating;
             }
 
             SenderNameBox.TextChanged += (s, e) =>
@@ -48,9 +51,13 @@ namespace RaceNotifier.UI
             PluginEnabledCheck.Checked += (s, e) => SetPluginEnabled(true);
             PluginEnabledCheck.Unchecked += (s, e) => SetPluginEnabled(false);
 
+            // Persist() rebuilds the trigger plan, so flipping any of these takes effect on the
+            // very next telemetry tick — no restart, no reopening the panel.
+            WireSetting(AutoMessagesCheck, v => _plugin.Settings.AutoMessagesEnabled = v);
+            WireSetting(AllowReplayCheck, v => _plugin.Settings.AllowAutoDuringReplay = v);
+            WireSetting(AllowSpectateCheck, v => _plugin.Settings.AllowAutoWhileSpectating = v);
+
             AddMessageButton.Click += (s, e) => AddPreset();
-            RestartButton.Click += (s, e) => ConfirmRestart();
-            BannerRestartButton.Click += (s, e) => ConfirmRestart();
 
             AddDestinationButton.Click += (s, e) =>
             {
@@ -58,17 +65,18 @@ namespace RaceNotifier.UI
                     ? DestinationType.CustomWebhook
                     : DestinationType.Discord;
                 string baseName = type == DestinationType.CustomWebhook ? "Custom webhook " : "Discord ";
-                _plugin.Settings.Destinations.Add(new Destination
+                var added = new Destination
                 {
                     Name = baseName + (_plugin.Settings.Destinations.Count + 1),
                     Type = type
-                });
-                Persist();
+                };
+                // Copy-on-write: see the note on ReplaceDestinations.
+                var next = new List<Destination>(_plugin.Settings.Destinations) { added };
+                ReplaceDestinations(next);
                 RebuildDestinations();
                 RebuildMessages();
             };
 
-            UpdateRestartBanner();
             RebuildDestinations();
             RebuildMessages();
             BuildHelpTab();
@@ -82,6 +90,13 @@ namespace RaceNotifier.UI
                 _plugin.Settings.PrefixSenderName = value;
                 Persist();
             }
+        }
+
+        /// <summary>Binds a global on/off toggle to a settings field, persisting on every change.</summary>
+        private void WireSetting(SHToggleCheckbox box, Action<bool> set)
+        {
+            box.Checked += (s, e) => { if (_plugin?.Settings != null) { set(true); Persist(); } };
+            box.Unchecked += (s, e) => { if (_plugin?.Settings != null) { set(false); Persist(); } };
         }
 
         private void SetPluginEnabled(bool value)
@@ -98,22 +113,26 @@ namespace RaceNotifier.UI
             try { _plugin?.PersistSettings(); } catch { /* best effort */ }
         }
 
-        private void UpdateRestartBanner()
+        // ---------- copy-on-write list edits ----------
+        //
+        // Since automatic triggers landed, NotificationDispatcher.FireByActionIndex also runs on
+        // SimHub's DATA thread, where it LINQs over Presets and Destinations. Mutating those lists
+        // in place from the WPF thread while that enumeration is in flight throws
+        // "Collection was modified" on the data thread - a far worse place to throw than the UI.
+        //
+        // Swapping in a whole new list instead means any enumeration already running simply
+        // finishes against the old instance. The reference assignment itself is atomic.
+
+        private void ReplacePresets(List<Preset> next)
         {
-            RestartBanner.Visibility = (_plugin?.PendingRestart == true)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            _plugin.Settings.Presets = next;
+            Persist();
         }
 
-        private void ConfirmRestart()
+        private void ReplaceDestinations(List<Destination> next)
         {
-            var r = MessageBox.Show(
-                "Restart SimHub now? Any running session or recording will be interrupted.",
-                "Restart SimHub",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (r == MessageBoxResult.Yes)
-                _plugin?.RestartSimHub();
+            _plugin.Settings.Destinations = next;
+            Persist();
         }
 
         // ---------- Destinations tab ----------
@@ -228,11 +247,17 @@ namespace RaceNotifier.UI
             var removeBtn = new SHButtonSecondary { Content = "Remove" };
             removeBtn.Click += (s, e) =>
             {
-                _plugin.Settings.Destinations.Remove(dest);
-                // Drop this destination from any preset that targeted it.
+                var remaining = _plugin.Settings.Destinations.Where(d => d != dest).ToList();
+                // Drop this destination from any preset that targeted it. The dispatcher calls
+                // .Contains on these lists from the data thread, so replace rather than Remove.
                 foreach (var preset in _plugin.Settings.Presets)
-                    preset.TargetDestinationIds.Remove(dest.Id);
-                Persist();
+                {
+                    if (preset?.TargetDestinationIds == null) continue;
+                    if (!preset.TargetDestinationIds.Contains(dest.Id)) continue;
+                    preset.TargetDestinationIds =
+                        preset.TargetDestinationIds.Where(id => id != dest.Id).ToList();
+                }
+                ReplaceDestinations(remaining);
                 RebuildDestinations();
                 RebuildMessages();
             };
@@ -250,19 +275,21 @@ namespace RaceNotifier.UI
             if (_plugin?.Settings == null)
                 return;
 
+            // Hard cap. Init registers exactly MaxMessages bindable actions, so an 11th message
+            // could never be bound to a button. The button is disabled at the cap; this is belt
+            // and braces.
+            if (!_plugin.Settings.CanAddPreset())
+                return;
+
             int idx = _plugin.Settings.NextFreeActionIndex();
-            _plugin.Settings.Presets.Add(new Preset { ActionIndex = idx });
+            if (idx < 1)
+                return; // no free slot - should be unreachable given CanAddPreset above
+
             _expanded.Add(idx); // open the new row for immediate editing
 
-            // Ensure a bindable action exists; sets PendingRestart only on pool overflow.
-            bool bindableNow = _plugin.AddActionForIndex(idx);
-
-            Persist();
-            UpdateRestartBanner();
+            var next = new List<Preset>(_plugin.Settings.Presets) { new Preset { ActionIndex = idx } };
+            ReplacePresets(next);
             RebuildMessages();
-
-            if (!bindableNow)
-                SimHub.Logging.Current.Info("[RaceNotifier] Message " + idx + " added past the pre-registered pool; restart pending.");
         }
 
         private void RemovePreset(Preset preset)
@@ -279,10 +306,9 @@ namespace RaceNotifier.UI
             if (r != MessageBoxResult.Yes)
                 return;
 
-            _plugin.Settings.Presets.Remove(preset);
             _expanded.Remove(preset.ActionIndex);
             // The action stays registered; its index is reusable by the next AddPreset.
-            Persist();
+            ReplacePresets(_plugin.Settings.Presets.Where(p => p != preset).ToList());
             RebuildMessages();
         }
 
@@ -290,20 +316,36 @@ namespace RaceNotifier.UI
         {
             if (_plugin?.Settings == null)
                 return;
-            var list = _plugin.Settings.Presets;
-            int i = list.IndexOf(preset);
+            var next = new List<Preset>(_plugin.Settings.Presets);
+            int i = next.IndexOf(preset);
             int j = i + delta;
-            if (i < 0 || j < 0 || j >= list.Count)
+            if (i < 0 || j < 0 || j >= next.Count)
                 return;
-            list.RemoveAt(i);
-            list.Insert(j, preset);
-            Persist();
+            next.RemoveAt(i);
+            next.Insert(j, preset);
+            ReplacePresets(next);
             RebuildMessages();
+        }
+
+        /// <summary>
+        /// Greys the add button and updates the "N of 10" hint. 10 is a hard cap: Init registers
+        /// exactly 10 bindable actions, so an 11th message could never be bound to a button.
+        /// </summary>
+        private void UpdateAddMessageState()
+        {
+            int count = _plugin?.Settings?.Presets?.Count ?? 0;
+            bool canAdd = count < RaceNotifierSettings.MaxMessages;
+
+            AddMessageButton.IsEnabled = canAdd;
+            MessageCountHint.Text = count + " of " + RaceNotifierSettings.MaxMessages + " messages used"
+                + (canAdd ? "" : " — remove one to add another.");
+            MessageCountHint.Opacity = canAdd ? 0.7 : 1.0;
         }
 
         private void RebuildMessages()
         {
             MessagesContainer.Children.Clear();
+            UpdateAddMessageState();
             if (_plugin?.Settings == null)
                 return;
 
@@ -322,11 +364,247 @@ namespace RaceNotifier.UI
                 MessagesContainer.Children.Add(BuildMessageRow(preset));
         }
 
-        /// <summary>One-line variables help built from the shared catalog (keeps UI and render in sync).</summary>
+        // ---------- automatic triggers ----------
+
+        // Index <-> enum maps kept explicit so the UI never depends on enum numeric ordering.
+        private static readonly TriggerKind[] TriggerOrder =
+        {
+            TriggerKind.ButtonOnly, TriggerKind.Flag, TriggerKind.EnteringPit,
+            TriggerKind.LeavingPit, TriggerKind.FastestLap
+        };
+
+        private static readonly string[] TriggerLabels =
+        {
+            "Never — button only",
+            "A flag comes out",
+            "I enter the pit lane",
+            "I leave the pit lane",
+            "I beat my best lap"
+        };
+
+        private static readonly FlagKind[] FlagOrder =
+        {
+            FlagKind.Green, FlagKind.Yellow, FlagKind.Blue, FlagKind.White,
+            FlagKind.Black, FlagKind.Orange, FlagKind.Checkered,
+            FlagKind.Caution, FlagKind.TenToGo, FlagKind.FiveToGo, FlagKind.OneLapToGreen
+        };
+
+        private static readonly string[] FlagLabels =
+        {
+            "Green", "Yellow", "Blue", "White", "Black", "Orange (meatball)", "Checkered",
+            // Suffixed rather than hidden: hiding them would look broken to an iRacing user, and
+            // silently mislead everyone else about why a message never sends.
+            "Caution / full-course yellow (iRacing)",
+            "10 to go (iRacing)",
+            "5 to go (iRacing)",
+            "One lap to green (iRacing)"
+        };
+
+        /// <summary>
+        /// The "Send automatically when" block: trigger dropdown, a flag dropdown that only appears
+        /// for flag triggers, and the four session tickboxes.
+        /// </summary>
+        private void BuildTriggerBlock(StackPanel body, Preset preset, TextBlock headerAuto)
+        {
+            body.Children.Add(new SHSectionSeparator { Margin = new Thickness(0, 10, 0, 0) });
+            body.Children.Add(new TextBlock { Text = "Send automatically when", Margin = new Thickness(0, 6, 0, 2) });
+
+            var trigRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var trigCombo = new ComboBox { Width = 200, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var label in TriggerLabels) trigCombo.Items.Add(label);
+
+            var flagCombo = new ComboBox
+            {
+                Width = 250,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            foreach (var label in FlagLabels) flagCombo.Items.Add(label);
+
+            trigRow.Children.Add(trigCombo);
+            trigRow.Children.Add(flagCombo);
+            body.Children.Add(trigRow);
+
+            var iracingNote = new TextBlock
+            {
+                Text = "iRacing only — this message stays silent in other sims.",
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            body.Children.Add(iracingNote);
+
+            // Session tickboxes
+            var sessionLabel = new TextBlock { Text = "Only in these sessions", Margin = new Thickness(0, 8, 0, 2) };
+            body.Children.Add(sessionLabel);
+
+            var sessionRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var practice = new CheckBox { Content = "Practice", IsChecked = preset.FireInPractice, Margin = new Thickness(0, 0, 12, 0) };
+            var qualifying = new CheckBox { Content = "Qualifying", IsChecked = preset.FireInQualifying, Margin = new Thickness(0, 0, 12, 0) };
+            var race = new CheckBox { Content = "Race", IsChecked = preset.FireInRace, Margin = new Thickness(0, 0, 12, 0) };
+            var other = new CheckBox { Content = "Other", IsChecked = preset.FireInOther };
+            sessionRow.Children.Add(practice);
+            sessionRow.Children.Add(qualifying);
+            sessionRow.Children.Add(race);
+            sessionRow.Children.Add(other);
+            body.Children.Add(sessionRow);
+
+            var sessionNote = new TextBlock
+            {
+                Text = "\"Other\" covers warmup, hotlap, testing, and any session name the game reports "
+                     + "that we don't recognise.",
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            body.Children.Add(sessionNote);
+
+            var noSessionWarn = new TextBlock
+            {
+                Text = "⚠ No sessions ticked — this message can never send automatically.",
+                Foreground = Brushes.Orange,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            body.Children.Add(noSessionWarn);
+
+            var autoHint = new TextBlock
+            {
+                Text = "Automatic sends are at least "
+                     + Notifications.NotificationDispatcher.TriggerCooldownFloorSeconds
+                     + " seconds apart even if the cooldown above is lower. Replays and spectating are "
+                     + "muted unless you allow them on the General tab.",
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            body.Children.Add(autoHint);
+
+            Action sync = () =>
+            {
+                bool auto = preset.Trigger != TriggerKind.ButtonOnly;
+                bool isFlag = preset.Trigger == TriggerKind.Flag;
+
+                flagCombo.Visibility = isFlag ? Visibility.Visible : Visibility.Collapsed;
+                iracingNote.Visibility = (isFlag && FlagKinds.IsIRacingOnly(preset.TriggerFlag))
+                    ? Visibility.Visible : Visibility.Collapsed;
+
+                var autoVis = auto ? Visibility.Visible : Visibility.Collapsed;
+                sessionLabel.Visibility = autoVis;
+                sessionRow.Visibility = autoVis;
+                sessionNote.Visibility = autoVis;
+                autoHint.Visibility = autoVis;
+
+                bool anySession = preset.FireInPractice || preset.FireInQualifying
+                                  || preset.FireInRace || preset.FireInOther;
+                noSessionWarn.Visibility = (auto && !anySession) ? Visibility.Visible : Visibility.Collapsed;
+
+                headerAuto.Visibility = autoVis;
+                // Array.IndexOf returns -1 for a value not in the list, and settings are
+                // hand-editable JSON that C# does not range-check on deserialization. Indexing
+                // directly would throw and take the whole settings panel down on open.
+                headerAuto.Text = "  ⏱ " + (isFlag
+                    ? LabelAt(FlagLabels, Array.IndexOf(FlagOrder, preset.TriggerFlag), "flag")
+                    : LabelAt(TriggerLabels, Array.IndexOf(TriggerOrder, preset.Trigger), "automatic"));
+            };
+
+            // Set the selection BEFORE subscribing. RebuildMessages() constructs every row, and a
+            // SelectionChanged handler attached first would fire for all of them and cause a
+            // Persist() storm on load. (Same pattern as the destination body-format combo.)
+            trigCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TriggerOrder, preset.Trigger));
+            flagCombo.SelectedIndex = Math.Max(0, Array.IndexOf(FlagOrder, preset.TriggerFlag));
+            sync();
+
+            trigCombo.SelectionChanged += (s, e) =>
+            {
+                int i = trigCombo.SelectedIndex;
+                if (i < 0 || i >= TriggerOrder.Length) return;
+                preset.Trigger = TriggerOrder[i];
+                sync();
+                Persist();
+            };
+            flagCombo.SelectionChanged += (s, e) =>
+            {
+                int i = flagCombo.SelectedIndex;
+                if (i < 0 || i >= FlagOrder.Length) return;
+                preset.TriggerFlag = FlagOrder[i];
+                sync();
+                Persist();
+            };
+
+            WireSessionCheck(practice, v => preset.FireInPractice = v, sync);
+            WireSessionCheck(qualifying, v => preset.FireInQualifying = v, sync);
+            WireSessionCheck(race, v => preset.FireInRace = v, sync);
+            WireSessionCheck(other, v => preset.FireInOther = v, sync);
+        }
+
+        /// <summary>Safe label lookup — an unrecognised persisted enum falls back instead of throwing.</summary>
+        private static string LabelAt(string[] labels, int index, string fallback)
+        {
+            return (index >= 0 && index < labels.Length) ? labels[index] : fallback;
+        }
+
+        private void WireSessionCheck(CheckBox box, Action<bool> set, Action sync)
+        {
+            box.Checked += (s, e) => { set(true); sync(); Persist(); };
+            box.Unchecked += (s, e) => { set(false); sync(); Persist(); };
+        }
+
+        /// <summary>
+        /// Short pointer for the Messages tab. Only the token names — the full descriptions ran
+        /// together into an unreadable wall of text here, so the real table lives on the Help tab.
+        /// Still generated from the catalog so a new variable shows up automatically.
+        /// </summary>
         private static string VariableHelpText()
         {
-            var list = string.Join("; ", VariableCatalog.Entries.Select(e => "{" + e.Token + "} = " + e.Description));
-            return "Variables — " + list + ". Filled in live when the message sends.";
+            var tokens = string.Join("  ", VariableCatalog.Entries.Select(e => "{" + e.Token + "}"));
+            return "Variables — type " + tokens
+                 + " in a message and they're filled in live when it sends. "
+                 + "See the Help tab for what each one does, with examples.";
+        }
+
+        /// <summary>
+        /// Two-column variables table: token on the left, description on the right. Built from
+        /// VariableCatalog, so adding a variable adds a row here with no UI change.
+        /// </summary>
+        private static UIElement BuildVariablesTable()
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 8) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            int row = 0;
+            foreach (var entry in VariableCatalog.Entries)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                var token = new TextBlock
+                {
+                    Text = "{" + entry.Token + "}",
+                    FontFamily = new FontFamily("Consolas"),
+                    FontWeight = FontWeights.Bold,
+                    Margin = new Thickness(0, 2, 18, 2),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetRow(token, row);
+                Grid.SetColumn(token, 0);
+                grid.Children.Add(token);
+
+                var description = new TextBlock
+                {
+                    Text = entry.Description,
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = 0.85,
+                    Margin = new Thickness(0, 2, 0, 2)
+                };
+                Grid.SetRow(description, row);
+                Grid.SetColumn(description, 1);
+                grid.Children.Add(description);
+
+                row++;
+            }
+            return grid;
         }
 
         /// <summary>A TextBlock built from alternating (text, bold) segments — for readable help copy.</summary>
@@ -424,7 +702,9 @@ namespace RaceNotifier.UI
             notes.Children.Add(new TextBlock { Text = "Notes", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
             notes.Children.Add(RichLine(("•  ", false), ("Plugin enabled", true), (" (top) mutes everything when off.", false)));
             notes.Children.Add(RichLine(("•  ", false), ("Cooldown", true), (" ignores rapid repeat presses.", false)));
-            notes.Children.Add(RichLine(("•  Use ", false), ("{flag}", true), (" in a message to insert the live track flag.", false)));
+            notes.Children.Add(RichLine(("•  Use ", false), ("{flag}", true), (", ", false), ("{lap}", true), (", ", false), ("{position}", true), (" or ", false), ("{laptime}", true), (" to insert live telemetry.", false)));
+            notes.Children.Add(RichLine(("•  ", false), ("Automatic messages", true), (" — a message can send itself on a flag, pit entry/exit or a personal best. Set it per message.", false)));
+            notes.Children.Add(RichLine(("•  Up to ", false), ("10 messages", true), (". Every slot is bindable from the moment you add it — no restart.", false)));
             notes.Children.Add(RichLine(("•  Dashboard props ", false), ("LastSendStatus", true), ("; events ", false), ("MessageSent", true), ("/", false), ("MessageFailed", true), (" drive sounds/LEDs.", false)));
             Grid.SetColumn(notes, 1);
             cols.Children.Add(notes);
@@ -435,11 +715,39 @@ namespace RaceNotifier.UI
 
             // Variables example.
             var varsBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
+            varsBody.Children.Add(new TextBlock
+            {
+                Text = "Type any of these in a message. They're filled in live when it sends.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            varsBody.Children.Add(BuildVariablesTable());
             varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  Box now, flag {flag}", Margin = new Thickness(0, 0, 0, 2) });
-            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     Box now, flag Yellow   (\"none\" when clear)" });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     Box now, flag Yellow   (\"none\" when clear)", Margin = new Thickness(0, 0, 0, 8) });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "You type:  PB! {laptime} on lap {lap}, P{position}", Margin = new Thickness(0, 0, 0, 2) });
+            varsBody.Children.Add(new TextBlock { FontFamily = new FontFamily("Consolas"), Text = "Sends:     PB! 1:32.456 on lap 12, P4", Margin = new Thickness(0, 0, 0, 8) });
+            varsBody.Children.Add(new TextBlock { Text = "{laptime} shows \"--\" until you complete a lap. Unknown variables are left exactly as you typed them.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            // Expanded by default: the Messages tab now points people here for the variable list,
+            // so landing on a collapsed card would be a dead end.
             HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
-                new TextBlock { Text = "Variables — using {flag}", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
-                varsBody, false)));
+                new TextBlock { Text = "Variables — {flag}, {lap}, {position}, {laptime}", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
+                varsBody, true)));
+
+            // Automatic messages example.
+            var autoBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
+            autoBody.Children.Add(RichLine(("Expand a message on the ", false), ("Messages", true), (" tab and pick something under ", false), ("Send automatically when", true), (". The message still works on its bound button as well.", false)));
+            autoBody.Children.Add(RichLine(("Triggers fire on the ", false), ("change", true), (", not the state. A yellow that stays out sends once, not every second.", false)));
+            autoBody.Children.Add(RichLine(("Getting into the car", true), (" never sends \"entering the pit lane\", even though the car is sat in the box at that moment — a pit entry only counts once you've actually driven. ", false), ("Resetting or being towed to the pits", true), (" doesn't count either: a reset drops you straight into your box, while driving in passes through the pit lane first.", false)));
+            autoBody.Children.Add(RichLine(("Leaving", true), (" the pits always counts, including the first time you pull out at the start of a session.", false)));
+            autoBody.Children.Add(RichLine(("\"I beat my best lap\"", true), (" means your own session best got faster — so the first timed lap of a session doesn't send.", false)));
+            autoBody.Children.Add(RichLine(("Automatic sends are at least ", false), (Notifications.NotificationDispatcher.TriggerCooldownFloorSeconds + " seconds apart", true), (", even if you set a lower cooldown.", false)));
+            autoBody.Children.Add(RichLine(("Replays and spectating are muted by default — turn them on under ", false), ("General", true), (" if you want them.", false)));
+            autoBody.Children.Add(RichLine(("New messages start as ", false), ("Race only", true), (". If you're testing in practice, tick ", false), ("Practice", true), (" or nothing will send.", false)));
+            autoBody.Children.Add(RichLine(("The four ", false), ("(iRacing)", true), (" flags — caution and the 10/5/one-lap countdowns — have no equivalent in other sims and stay silent there. There is no ", false), ("red flag", true), (" in SimHub's portable telemetry.", false)));
+            autoBody.Children.Add(RichLine(("Troubleshooting: put ", false), ("TriggerArmed", true), (", ", false), ("SessionKind", true), (", ", false), ("LastTriggerMatched", true), (" and ", false), ("IRacingRawActive", true), (" on a dashboard to see exactly what the plugin thinks is happening.", false)));
+            HelpContainer.Children.Add(ExampleCard(MakeFastExpander(
+                new TextBlock { Text = "Automatic messages — flags, pits, personal bests", FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
+                autoBody, false)));
 
             // Binding example.
             var bindBody = new StackPanel { Margin = new Thickness(20, 4, 4, 8) };
@@ -521,6 +829,15 @@ namespace RaceNotifier.UI
                 Opacity = 0.6,
                 VerticalAlignment = VerticalAlignment.Center
             });
+            // Badge so an automatic message is identifiable with the row collapsed.
+            var headerAuto = new TextBlock
+            {
+                Opacity = 0.75,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            headerSp.Children.Add(headerAuto);
+
             var headerWarn = new TextBlock
             {
                 Text = "  ⚠",
@@ -598,6 +915,8 @@ namespace RaceNotifier.UI
             cdPanel.Children.Add(new TextBlock { Text = "seconds", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
             body.Children.Add(cdPanel);
 
+            BuildTriggerBlock(body, preset, headerAuto);
+
             // Destination selection
             body.Children.Add(new TextBlock { Text = "Send to:", Margin = new Thickness(0, 8, 0, 2) });
             if (_plugin.Settings.Destinations.Count == 0)
@@ -615,16 +934,19 @@ namespace RaceNotifier.UI
                         IsChecked = preset.TargetDestinationIds.Contains(localDest.Id),
                         Margin = new Thickness(0, 1, 0, 1)
                     };
+                    // Copy-on-write: the dispatcher calls .Contains on this list from the data thread.
                     cb.Checked += (s, e) =>
                     {
                         if (!preset.TargetDestinationIds.Contains(localDest.Id))
-                            preset.TargetDestinationIds.Add(localDest.Id);
+                            preset.TargetDestinationIds =
+                                new List<string>(preset.TargetDestinationIds) { localDest.Id };
                         Persist();
                         refreshWarnings();
                     };
                     cb.Unchecked += (s, e) =>
                     {
-                        preset.TargetDestinationIds.Remove(localDest.Id);
+                        preset.TargetDestinationIds =
+                            preset.TargetDestinationIds.Where(id => id != localDest.Id).ToList();
                         Persist();
                         refreshWarnings();
                     };

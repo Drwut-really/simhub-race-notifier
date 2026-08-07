@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using System.Windows.Controls;
 using System.Windows.Media;
 using GameReaderCommon;
@@ -10,7 +12,7 @@ using SimHub.Plugins;
 
 namespace RaceNotifier
 {
-    [PluginDescription("Send preset messages to Discord or a custom webhook when you press a bound wheel button.")]
+    [PluginDescription("Send preset messages to Discord or a custom webhook — on a bound wheel button, or automatically on flags, pit entry/exit and personal bests.")]
     [PluginAuthor("John Ebersole")]
     [PluginName("Race Notifier")]
     public class RaceNotifierPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
@@ -22,6 +24,24 @@ namespace RaceNotifier
         // read lock-free at send time; the value is an immutable snapshot swapped by reference.
         private volatile TelemetrySnapshot _telemetry = TelemetrySnapshot.Empty;
 
+        // Automatic-send rules. Built on the WPF thread whenever settings change and swapped in as
+        // one reference, so the data thread never enumerates a List the settings UI is mutating.
+        private volatile TriggerPlan _triggerPlan = TriggerPlan.Empty;
+
+        // Reused across ticks — the ~60 Hz path must not allocate when nothing has changed.
+        private readonly TriggerEngine _triggers = new TriggerEngine();
+        private readonly IRacingRawReader _raw = new IRacingRawReader();
+        private readonly List<int> _firedBuffer = new List<int>(4);
+
+        // Diagnostics surfaced as dashboard properties. Written on the data thread, read on
+        // SimHub's property threads; strings and are only ever replaced wholesale.
+        private volatile string _lastTriggerMatched = "none";
+        private volatile string _lastSessionKind = "unknown";
+
+        // Data-thread only: the last classified session, so the string above is rebuilt on change
+        // rather than every tick.
+        private SessionKind _sessionKind = (SessionKind)(-1);
+
         /// <summary>Latest telemetry snapshot used to resolve message variables like {flag}.</summary>
         public TelemetrySnapshot CurrentTelemetry => _telemetry;
 
@@ -31,18 +51,6 @@ namespace RaceNotifier
 
         public string LeftMenuTitle => "Race Notifier";
 
-        /// <summary>Bindable button slots pre-registered on a fresh install.</summary>
-        public const int StartPool = 10;
-
-        /// <summary>Extra slots registered each time the pool is exhausted at runtime.</summary>
-        public const int GrowBy = 3;
-
-        /// <summary>Highest action index actually registered via AddAction this session.</summary>
-        public int HighestRegisteredActionIndex { get; private set; }
-
-        /// <summary>True once a runtime AddAction was needed; the UI then shows a restart banner.</summary>
-        public bool PendingRestart { get; private set; }
-
         /// <summary>
         /// SimHub prefixes every plugin action with the plugin's CLASS name, so the real bindable
         /// action names are "&lt;ActionPrefix&gt;.SendMessageN" (e.g. "RaceNotifierPlugin.SendMessage1").
@@ -50,12 +58,23 @@ namespace RaceNotifier
         /// </summary>
         public string ActionPrefix => GetType().Name;
 
+        /// <summary>Plugin version, read from the assembly so it can never drift from AssemblyInfo.</summary>
+        public static string Version
+        {
+            get
+            {
+                var v = Assembly.GetExecutingAssembly().GetName().Version;
+                return "v" + v.Major + "." + v.Minor + "." + v.Build;
+            }
+        }
+
         public void Init(PluginManager pluginManager)
         {
-            SimHub.Logging.Current.Info("[RaceNotifier] Starting plugin v0.1.5a");
+            SimHub.Logging.Current.Info("[RaceNotifier] Starting plugin " + Version);
 
             Settings = this.ReadCommonSettings<RaceNotifierSettings>("GeneralSettings", () => new RaceNotifierSettings());
             Settings.EnsureInitialized();
+            RebuildTriggerPlan();
 
             Dispatcher = new NotificationDispatcher(() => Settings, () => CurrentTelemetry);
             Dispatcher.OnSent = msg => this.TriggerEvent("MessageSent");
@@ -69,18 +88,26 @@ namespace RaceNotifier
             this.AttachDelegate("LastSendStatus", () => Dispatcher.LastStatus);
             this.AttachDelegate("LastSendMessage", () => Dispatcher.LastMessage);
 
-            // Pre-register a contiguous pool of bindable actions "RaceNotifierPlugin.SendMessage<n>".
-            // Start at StartPool (10) on a fresh install, otherwise keep GrowBy spares above the
-            // highest used slot so adding a message rarely needs a SimHub restart.
-            int ceiling = Math.Max(StartPool, Settings.MaxActionIndex() + GrowBy);
-            for (int i = 1; i <= ceiling; i++)
-                RegisterAction(i);
-            HighestRegisteredActionIndex = ceiling;
+            // Trigger diagnostics. On a sim rig there is no debugger, so these plus the log lines
+            // are the whole story for "why did/didn't my automatic message send?".
+            this.AttachDelegate("TriggerArmed", () => _triggers.IsArmed);
+            this.AttachDelegate("LastTriggerMatched", () => _lastTriggerMatched);
+            this.AttachDelegate("SessionKind", () => _lastSessionKind);
+            this.AttachDelegate("IRacingRawActive", () => _raw.IsAvailable);
 
-            SimHub.Logging.Current.Info("[RaceNotifier] Registered " + ceiling + " bindable actions as '"
-                + ActionPrefix + ".SendMessage1.." + ceiling + "'. " + Settings.Presets.Count
+            // Fixed pool of bindable actions "RaceNotifierPlugin.SendMessage1..MaxMessages".
+            // Registering the same set on every launch is what removes the old grow-the-pool dance:
+            // a newly added message is bindable immediately, with no SimHub restart, ever.
+            for (int i = 1; i <= RaceNotifierSettings.MaxMessages; i++)
+                RegisterAction(i);
+
+            SimHub.Logging.Current.Info("[RaceNotifier] Registered " + RaceNotifierSettings.MaxMessages
+                + " bindable actions as '" + ActionPrefix + ".SendMessage1.."
+                + RaceNotifierSettings.MaxMessages + "'. " + Settings.Presets.Count
                 + " message(s) configured, PluginEnabled=" + Settings.PluginEnabled
-                + ". Bind a wheel button to one of those under Controls & Events; SimHub press types (Short/Long/Short-and-long) apply.");
+                + ", AutoMessagesEnabled=" + Settings.AutoMessagesEnabled
+                + ", " + _triggerPlan.Rules.Count + " automatic trigger(s) armed."
+                + " Bind a wheel button under Controls & Events; SimHub press types (Short/Long/Short-and-long) apply.");
         }
 
         /// <summary>
@@ -104,38 +131,13 @@ namespace RaceNotifier
         }
 
         /// <summary>
-        /// Ensures an action exists for <paramref name="idx"/>. Returns true if it was already in the
-        /// pre-registered pool (immediately bindable). If it overflows the pool, the gap is registered
-        /// best-effort at runtime — which may not bind until a SimHub restart — so PendingRestart is set.
-        /// Call on the UI thread (the settings panel does).
+        /// Rebuilds the immutable trigger plan from the current settings. Call on the UI thread after
+        /// ANY settings edit — PersistSettings() does, and the settings panel calls that after every
+        /// change, so this stays in step for free.
         /// </summary>
-        public bool AddActionForIndex(int idx)
+        public void RebuildTriggerPlan()
         {
-            if (idx <= HighestRegisteredActionIndex)
-                return true; // already pooled -> bindable now, no restart needed
-
-            try
-            {
-                // Grow the pool to keep it contiguous: register up to idx, then GrowBy-1 spares beyond.
-                int newCeiling = idx + (GrowBy - 1);
-                for (int i = HighestRegisteredActionIndex + 1; i <= newCeiling; i++)
-                    RegisterAction(i);
-                HighestRegisteredActionIndex = newCeiling;
-            }
-            catch (Exception ex)
-            {
-                SimHub.Logging.Current.Info("[RaceNotifier] Runtime AddAction failed for " + idx + ": " + ex);
-            }
-
-            PendingRestart = true;
-            return false;
-        }
-
-        /// <summary>Asks SimHub to close and relaunch so newly added actions become bindable.</summary>
-        public void RestartSimHub()
-        {
-            try { PluginManager?.RequestApplicationExit(true); }
-            catch (Exception ex) { SimHub.Logging.Current.Info("[RaceNotifier] Restart request failed: " + ex); }
+            _triggerPlan = TriggerPlan.Build(Settings);
         }
 
         public void End(PluginManager pluginManager)
@@ -147,19 +149,114 @@ namespace RaceNotifier
         /// <summary>Persist settings immediately (called by the settings UI after edits).</summary>
         public void PersistSettings()
         {
+            RebuildTriggerPlan();
             this.SaveCommonSettings("GeneralSettings", Settings);
         }
 
         public void DataUpdate(PluginManager pluginManager, ref GameData data)
         {
-            // Capture only what the message variables need. Runs ~60x/s, so allocate a new snapshot
-            // only when the value actually changes (the volatile swap is the thread-safe handoff).
-            bool running = data.GameRunning && data.NewData != null;
-            string flag = running ? (data.NewData.Flag_Name ?? "") : "";
+            var d = data.NewData;
+            bool running = data.GameRunning && d != null;
+
+            // --- 1. Read the flags once. They feed BOTH the {flag} variable and the trigger edges,
+            //        so the two can never disagree about what is out on track.
+            int flagBits = 0;
+            int pitLane = 0;
+            if (running)
+            {
+                flagBits = TriggerState.PackFlags(
+                    d.Flag_Green, d.Flag_Yellow, d.Flag_Blue, d.Flag_White,
+                    d.Flag_Black, d.Flag_Orange, d.Flag_Checkered);
+                pitLane = d.IsInPitLane;
+
+                // iRacing only: adds the caution/countdown bits the normalized layer has no
+                // equivalent for, and replaces IsInPitLane with the real OnPitRoad bool.
+                // Session type is NOT taken from raw data: iRacing reports SessionState.Racing in a
+                // practice session too, so it cannot tell a race from practice.
+                int extraFlags, rawPitRoad;
+                if (_raw.TryRead(d, out extraFlags, out rawPitRoad))
+                {
+                    flagBits |= extraFlags;
+                    if (rawPitRoad >= 0) pitLane = rawPitRoad;
+                }
+            }
+
+            // --- 2. Variable snapshot. Every field is discrete (flags / lap / position / last lap),
+            //        so this still allocates only when a value actually changed.
+            string flag = running ? (d.Flag_Name ?? "") : "";
+            int lap = running ? d.CurrentLap : 0;
+            int position = running ? d.Position : 0;
+            TimeSpan lastLap = running ? d.LastLapTime : TimeSpan.Zero;
 
             var current = _telemetry;
-            if (current.GameRunning != running || current.FlagName != flag)
-                _telemetry = new TelemetrySnapshot(running, flag);
+            if (current.GameRunning != running
+                || current.CurrentLap != lap
+                || current.Position != position
+                || current.LastLapTime != lastLap
+                || current.FlagBits != flagBits
+                || !string.Equals(current.FlagName, flag, StringComparison.Ordinal))
+            {
+                _telemetry = new TelemetrySnapshot(running, flag, lap, position, lastLap, flagBits);
+            }
+
+            // --- 3. Trigger edges. TriggerState is a struct, so this allocates nothing per tick.
+            TriggerState state;
+            if (running)
+            {
+                var sessionKind = TriggerState.ClassifySession(d.SessionTypeName);
+                // enum.ToString() allocates a fresh string EVERY call, so doing it unconditionally
+                // here would allocate ~60 strings a second on the data thread for a value that
+                // changes a handful of times per session.
+                if (sessionKind != _sessionKind)
+                {
+                    _sessionKind = sessionKind;
+                    _lastSessionKind = sessionKind.ToString();
+                }
+
+                state = new TriggerState(true, data.SessionId, d.SessionTypeName, sessionKind,
+                                         d.IsGameReplay, d.Spectating, flagBits, pitLane,
+                                         d.BestLapTime, d.SpeedKmh, d.IsInPit);
+            }
+            else
+            {
+                _raw.Reset(); // re-detect if the user switches sims without restarting SimHub
+                state = TriggerState.Stopped;
+            }
+
+            // Always evaluate, even with an empty plan: it keeps the baseline current, so enabling a
+            // trigger mid-session cannot fire off an edge that happened before you enabled it.
+            // Nothing here may throw — this is SimHub's data thread.
+            try
+            {
+                int fired = _triggers.Evaluate(state, _triggerPlan, _firedBuffer);
+                for (int i = 0; i < fired; i++)
+                {
+                    int idx = _firedBuffer[i];
+                    // This records that the trigger MATCHED. The dispatcher may still drop it (on
+                    // cooldown, no destination, master switch off) — pair this with LastSendStatus
+                    // and the log to tell "never triggered" apart from "triggered but not sent".
+                    _lastTriggerMatched = DescribeTrigger(idx) + " -> msg " + idx;
+                    Dispatcher.FireByActionIndex(idx, "trigger", automatic: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                SimHub.Logging.Current.Info("[RaceNotifier] Trigger evaluation failed: " + ex);
+            }
+        }
+
+        /// <summary>Human-readable cause for the LastTriggerFired dashboard property.</summary>
+        private string DescribeTrigger(int actionIndex)
+        {
+            var rules = _triggerPlan.Rules;
+            for (int i = 0; i < rules.Count; i++)
+            {
+                if (rules[i].ActionIndex != actionIndex) continue;
+                return rules[i].Kind == TriggerKind.Flag
+                    ? rules[i].Flag.ToString()
+                    : rules[i].Kind.ToString();
+            }
+            return "trigger";
         }
 
         public Control GetWPFSettingsControl(PluginManager pluginManager)

@@ -14,25 +14,18 @@
                                      Content="Plugin enabled"
                                      Margin="0,0,0,8" />
 
-            <!-- Restart banner (shown only when newly added buttons need a restart) -->
-            <Border x:Name="RestartBanner" Visibility="Collapsed"
-                    Background="#553311" Padding="8" Margin="0,0,0,8" CornerRadius="3">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520"
-                               Text="New message buttons were added. Restart SimHub to finish making them bindable." />
-                    <styles:SHButtonPrimary x:Name="BannerRestartButton"
-                                            Content="Restart SimHub"
-                                            Margin="10,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-            </Border>
-
             <styles:SHTabControl>
                         <styles:SHTabItem Header="Messages">
                             <StackPanel Margin="4">
+                                <!-- Just a pointer. The full variable list lives on the Help tab,
+                                     where it has room to be a readable table. -->
                                 <styles:SHInlineInfo x:Name="VariablesHelp" Margin="0,0,0,8" />
-                                <styles:SHButtonPrimary x:Name="AddMessageButton"
-                                                        HorizontalAlignment="Left"
-                                                        Content="+ Add message" Margin="0,0,0,8" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <styles:SHButtonPrimary x:Name="AddMessageButton"
+                                                            Content="+ Add message" />
+                                    <TextBlock x:Name="MessageCountHint" VerticalAlignment="Center"
+                                               Margin="10,0,0,0" Opacity="0.7" />
+                                </StackPanel>
                                 <StackPanel x:Name="MessagesContainer" />
                             </StackPanel>
                         </styles:SHTabItem>
@@ -61,9 +54,21 @@
                                 <TextBlock Text="Sender name" Margin="0,8,0,2" />
                                 <TextBox x:Name="SenderNameBox" Width="260" HorizontalAlignment="Left" />
                                 <styles:SHSectionSeparator />
-                                <styles:SHButtonPrimary x:Name="RestartButton"
-                                                        HorizontalAlignment="Left" Margin="0,8,0,0"
-                                                        Content="Restart SimHub" />
+
+                                <styles:SHToggleCheckbox x:Name="AutoMessagesCheck"
+                                                         Content="Automatic messages enabled"
+                                                         Margin="0,8,0,0" />
+                                <TextBlock Margin="22,2,0,6" Opacity="0.7" TextWrapping="Wrap"
+                                           Text="Lets messages send themselves on flags, pit entry/exit and personal bests. Set the trigger per message on the Messages tab. Button presses are never affected by this." />
+
+                                <styles:SHToggleCheckbox x:Name="AllowReplayCheck"
+                                                         Content="Also send automatic messages during replays"
+                                                         Margin="22,0,0,0" />
+                                <styles:SHToggleCheckbox x:Name="AllowSpectateCheck"
+                                                         Content="Also send automatic messages while spectating"
+                                                         Margin="22,4,0,0" />
+                                <TextBlock Margin="22,2,0,0" Opacity="0.7" TextWrapping="Wrap"
+                                           Text="Both are off by default, so a replay doesn't re-broadcast every flag and pit stop. Only honoured when the game actually reports those states." />
                             </StackPanel>
                         </styles:SHTabItem>
 
