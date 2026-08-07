@@ -76,8 +76,6 @@ These are deliberate, and each one exists because the alternative was wrong on a
 ### Notes
 
 - Telemetry is read from local shared memory, so triggers only work on the machine running the sim.
-- There is still **no red flag** in SimHub's portable telemetry. iRacing's raw data has one, and the
-  plumbing for it now exists, but it is not wired up in this release.
 
 ---
 

@@ -39,8 +39,6 @@ These are commonly wanted but **not** in the cross-game `StatusDataBase`. Some e
 specific game's raw data (see next section); others aren't exposed at all.
 
 ### Flags (most relevant to this feature)
-- **No Red flag.** There is no `Flag_Red`. A session red flag does not appear in the normalized flags
-  and is at best reflected loosely in `Flag_Name` for some games.
 - **No waving vs. standing yellow**, and **no full-course-yellow / caution / pace** distinction. Only a
   single yellow boolean.
 - **No per-sector / local yellow** state (which sector is yellow).
@@ -113,11 +111,11 @@ Constraints that keep this honest:
   it cannot distinguish a race from practice. The Practice/Qualifying/Race/Other filter therefore
   still classifies `SessionTypeName`.
 
-**Still unavailable to non-iRacing sims:** red flag, waving vs. standing yellow, penalties, incident
-counts, weather beyond air/road temp. Those would each need their own per-game raw adapter.
+**Still unavailable to non-iRacing sims:** waving vs. standing yellow, penalties, incident counts,
+weather beyond air/road temp. Those would each need their own per-game raw adapter.
 
-`SessionFlags` carries all 25 iRacing states, so `red`, `yellowWaving`, `debris`, `crossed`, `furled`
-and `repair` are each roughly a one-line addition to `FlagKind` plus a bit mapping.
+`SessionFlags` carries all 25 iRacing states, so `yellowWaving`, `debris`, `crossed`, `furled` and
+`repair` are each roughly a one-line addition to `FlagKind` plus a bit mapping.
 
 ## Currently supported message variables
 
