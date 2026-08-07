@@ -109,8 +109,6 @@ Four flags are read from iRacing's own telemetry, as SimHub's cross-game data ha
 
 These are labelled `(iRacing)` in the dropdown and never fire in other sims. No additional plugin is required, as SimHub already includes the iRacing SDK.
 
-Red flag is not available, because SimHub's cross-game telemetry does not expose one.
-
 ## Message Variables
 
 Variables can be placed anywhere in a message and are filled in as it sends.
