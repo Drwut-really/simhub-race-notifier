@@ -236,9 +236,3 @@ No SimHub installation or running sim is required. `RaceNotifier.Tests` links th
 - [docs/architecture.md](docs/architecture.md) — structure, threading rules, and trigger-engine invariants. Required reading before changing the trigger logic.
 - [docs/telemetry-coverage.md](docs/telemetry-coverage.md) — what SimHub's telemetry provides, what it omits, and sim-specific behaviour that affects the triggers.
 - [tools/SmokeTest](tools/SmokeTest) — covers the settings panel and the live send path, which are outside the unit tests' scope.
-
-## Roadmap
-
-- Additional automatic triggers — iRacing exposes 25 flag states, including red, waving yellow, debris and repair.
-- Optional sound presets when a message sends.
-- Additional telemetry variables, such as fuel.
