@@ -1,30 +1,30 @@
 # Race Notifier for SimHub
 
-Send a preset message to your team's Discord channel — or any webhook — without taking your hands off the wheel. Bind it to a wheel button for things like "Pitting this lap", "Need a gap", or "GG".
+Race Notifier is a SimHub plugin that sends preset messages to a Discord channel or any webhook. Messages can be bound to a wheel button, so they can be sent without letting go of the wheel — for example "Pitting this lap", "Need a gap", or "GG".
 
-Messages can also **send themselves**. Give one a trigger and it posts on its own when a flag comes out, when you enter or leave the pit lane, or when you beat your best lap. See [Automatic Messages](#automatic-messages).
+Messages can also send themselves. A message with a trigger posts automatically when a flag comes out, on pit lane entry or exit, or on a new personal best lap. See [Automatic Messages](#automatic-messages).
 
 <!-- Screenshot: Race Notifier panel open in SimHub's left menu -->
 ![Race Notifier panel in SimHub](docs/images/01-plugin-panel.png)
 
 ## Install
 
-No developer tools needed.
+No developer tools are required.
 
 1. Download `RaceNotifier-*.zip` from the newest [release](../../releases).
-2. Open the zip and copy `RaceNotifier.dll` into your SimHub folder:
+2. Open the zip and copy `RaceNotifier.dll` into the SimHub folder:
    `C:\Program Files (x86)\SimHub\`
 3. Restart SimHub.
-4. Enable **Race Notifier** when SimHub asks.
+4. Enable **Race Notifier** when SimHub prompts.
 
 ## Quick Start
 
 ### 1. Add a destination
 
-A destination is where your messages go.
+A destination is where messages are sent.
 
 1. In Discord, go to **Server Settings → Integrations → Webhooks**.
-2. Create a webhook for the channel your team watches, and copy its URL.
+2. Create a webhook for the target channel and copy its URL.
 3. In SimHub, open **Race Notifier** from the left menu.
 4. On the **Destinations** tab, add a **Discord** destination and paste the URL.
 
@@ -34,120 +34,118 @@ A destination is where your messages go.
 ### 2. Write a message
 
 1. On the **Messages** tab, click **+ Add message**.
-2. Type your message.
-3. Tick the destination you just added.
+2. Enter the message text.
+3. Tick the destination added above.
+4. Switch the message on using the toggle at the left of its row.
 
-You get up to **10 messages**, and each one is bindable the moment you add it — no restarting SimHub.
+> New messages are created switched **off**. A message that is off will not send by any method.
 
-The **cooldown** is how long the message waits before it can send again. Three seconds by default, which stops a fumbled button press sending twice.
+Race Notifier supports up to **10 messages**, and each one has a bindable button slot from the moment it is added.
+
+**Cooldown** is the minimum time before that message can send again. It defaults to 3 seconds, which prevents a repeated button press sending twice. Each message has its own.
 
 <!-- Screenshot: Message row expanded with text, destination, and cooldown -->
 ![Expanded Race Notifier message row](docs/images/04-add-message.png)
 
 ### 3. Bind it to a wheel button
 
-1. Find your message row and click its bind button.
-2. Press the wheel button you want to use.
+1. Expand the message row and find **Bind button**.
+2. Click the binding box, then press the wheel button to assign.
 
-You can also do this from SimHub's **Controls & Events** screen.
+Bindings can also be set from SimHub's **Controls & Events** screen.
 
 <!-- Screenshot: In-row bind button and/or Controls & Events with SendMessageN and press-type dropdown -->
 ![Binding a Race Notifier message to a wheel button](docs/images/05-bind-button.png)
 
-### 4. Press it
+### 4. Press the button
 
-Your message posts to Discord.
-
-> [!IMPORTANT]
-> **Upgrading from before v0.1.5? Re-bind your buttons once.**
->
-> v0.1.5 changed how Race Notifier talks to SimHub, and SimHub forgets the old button assignments. Click each message's bind button and press your wheel button again. You only need to do this once.
+The message posts to Discord.
 
 ## Automatic Messages
 
-A message doesn't have to wait for a button. Expand it on the **Messages** tab and choose something under **Send automatically when**:
+Any message can be given a trigger instead of, or as well as, a button. Expand it on the **Messages** tab and choose an option under **Send automatically when**:
 
 | Trigger | Sends when |
 | --- | --- |
-| **A flag comes out** | The flag you picked is raised |
-| **I enter the pit lane** | You cross into the pit lane |
-| **I leave the pit lane** | You rejoin the track |
-| **I beat my best lap** | You go faster than your own best this session |
+| **A flag comes out** | The selected flag is raised |
+| **I enter the pit lane** | The car crosses into the pit lane |
+| **I leave the pit lane** | The car rejoins the track |
+| **I beat my best lap** | A lap beats the driver's own session best |
 
-The message still works on its bound button too. You don't have to choose.
+A triggered message keeps working on its bound button, and must be switched on like any other message.
 
 ### How triggers behave
 
-Some of these look surprising until you know why they're there. Each one exists because the obvious alternative got it wrong on a real rig.
+These rules prevent unintended sends:
 
-- **Triggers fire on the change, not the state.** A yellow that stays out for five laps sends once, not every second.
-- **Getting into the car doesn't count as entering the pit lane**, even though the car is sitting in the box at that moment. A pit entry only counts once you've actually driven.
-- **Resetting or being towed to the pits doesn't count either.** A reset drops you straight into your box; driving in passes through the pit lane first, and that's how Race Notifier tells them apart.
-- **Leaving the pits always counts**, including the first time you pull out at the start of a session.
-- **"I beat my best lap" needs a lap to beat.** Your first timed lap of a session doesn't send.
-- **Automatic sends are at least 5 seconds apart**, even if the cooldown is lower. This stops a flickering value spamming your team.
-- **New messages start as Race only.** Testing in a practice session? Tick **Practice** first, or nothing will send.
+- **Triggers fire on the change, not the state.** A yellow that stays out for five laps sends once, not continuously.
+- **Entering the car does not count as a pit entry**, even though the car is in the pit box at that point. A pit entry is only recognised once the car has driven.
+- **A reset or tow to the pits does not count either.** A reset places the car directly in its box, whereas driving in passes through the pit lane first, which is how the two are distinguished.
+- **Pit exit always counts**, including the first time the car leaves its box in a session.
+- **A personal best requires an earlier lap to beat.** The first timed lap of a session does not send.
+- **The same message will not send automatically twice within 5 seconds**, even if its cooldown is lower. This prevents a fluctuating value from flooding the channel.
+- **New messages are set to Race only.** To test in a practice session, tick **Practice** first.
 
 ### Only in these sessions
 
-Every automatic message has four tickboxes: **Practice**, **Qualifying**, **Race** and **Other**.
+Each automatic message has four tickboxes: **Practice**, **Qualifying**, **Race** and **Other**.
 
-**Other** covers warmup, hotlap, testing, and any session name your game reports that Race Notifier can't classify. Nothing unrecognised is ever treated as a race.
+**Other** covers warmup, hotlap, testing, and any session name the game reports that Race Notifier cannot classify. An unrecognised session is never treated as a race.
 
-Untick all four and the message can never send automatically — Race Notifier warns you when that happens.
+With all four unticked, the message can never send automatically. Race Notifier displays a warning in that case.
 
 ### Replays and spectating
 
-Both are muted by default, so watching a replay doesn't re-broadcast every flag and pit stop to your team. Turn them on individually on the **General** tab.
+Both are muted by default, so a replay does not re-send every flag and pit stop. They can be enabled individually on the **General** tab.
 
 ### iRacing-only flags
 
-Four flags come from iRacing's own telemetry, because SimHub's cross-game data has no equivalent:
+Four flags are read from iRacing's own telemetry, as SimHub's cross-game data has no equivalent:
 
 - **Caution / full-course yellow**
 - **10 to go**
 - **5 to go**
 - **One lap to green**
 
-They're labelled `(iRacing)` in the dropdown and simply never fire in other sims. No extra plugin needed — SimHub already ships the iRacing SDK.
+These are labelled `(iRacing)` in the dropdown and never fire in other sims. No additional plugin is required, as SimHub already includes the iRacing SDK.
 
-There is **no red flag**, because SimHub's cross-game telemetry doesn't expose one.
+Red flag is not available, because SimHub's cross-game telemetry does not expose one.
 
 ## Message Variables
 
-Type these anywhere in a message and Race Notifier fills them in as it sends.
+Variables can be placed anywhere in a message and are filled in as it sends.
 
 | Variable | Fills in |
 | --- | --- |
-| `{flag}` | The current flag, or `none` when the track is clear. Names the flag itself (e.g. `Meatball`) even in games that give it no label, and joins several with `+`. |
-| `{lap}` | The lap you're on. |
-| `{position}` | Your race position. |
-| `{laptime}` | Your last lap time, like `1:32.456`. Shows `--` until you finish a lap. |
+| `{flag}` | The current flag, or `none` when the track is clear. Uses the game's own name for the flag where one is provided; otherwise Race Notifier names it (for example `Meatball`), joining multiple flags with `+`. |
+| `{lap}` | The current lap number. |
+| `{position}` | The current race position. |
+| `{laptime}` | The last lap time, for example `1:32.456`. Shows `--` until a lap is completed. |
 
-So `PB! {laptime} on lap {lap}, P{position}` sends as `PB! 1:32.456 on lap 12, P4`.
+For example, `PB! {laptime} on lap {lap}, P{position}` sends as `PB! 1:32.456 on lap 12, P4`.
 
-Anything Race Notifier doesn't recognise is left exactly as you typed it. The **Help** tab has the same list with examples.
+Unrecognised text in braces is left exactly as entered. The **Help** tab lists the same variables with examples.
 
 ## Press Types
 
 Race Notifier supports SimHub's native **short press**, **long press**, and **short-and-long press**.
 
 1. Open SimHub's **Controls & Events** screen.
-2. Find `RaceNotifierPlugin.SendMessageN`, where `N` is your message number.
-3. Choose the press type, then press your wheel button when asked.
+2. Find `RaceNotifierPlugin.SendMessageN`, where `N` is the message number.
+3. Select the press type, then press the wheel button when prompted.
 
 ## Custom Webhooks
 
-For sending to something other than Discord — anything that accepts an HTTP `POST`. A bit more technical.
+A custom webhook sends messages to any endpoint that accepts an HTTP `POST`.
 
-1. On the **Destinations** tab, add a destination and set its type to **Custom webhook**.
+1. On the **Destinations** tab, set **Type** to **Custom webhook**, then click **+ Add destination**. The type is chosen before adding; an existing destination cannot be converted.
 2. Paste the endpoint URL.
-3. Choose a body format:
-   - **JSON** — sends `{"content": "your message"}`. The default, and what Discord-style endpoints expect.
-   - **Plain text** — sends just the message text as `text/plain`.
+3. Select a body format:
+   - **JSON** — sends `{"content": "message text"}`. This is the default and matches Discord-style endpoints.
+   - **Plain text** — sends the message text as `text/plain`.
 4. Tick this destination on any message.
 
-The sender prefix applies here too. If the endpoint returns a non-2xx response, Race Notifier logs the status code — never the URL.
+When **Prefix every message with my name** is enabled, custom webhooks receive the same prefix as Discord messages. If the endpoint returns an error, Race Notifier logs the status code and never the URL.
 
 ## Settings Reference
 
@@ -156,69 +154,73 @@ The sender prefix applies here too. If the endpoint returns a non-2xx response, 
 
 **Messages tab**
 
-- Add, remove, reorder, expand and enable messages, up to 10. Each can target several destinations.
-- **Cooldown** — 3 seconds by default. Automatic sends are never closer than 5 seconds apart.
-- **Automatic trigger** and **session filter** — see [Automatic Messages](#automatic-messages).
-- **Warnings** flag missing text, missing destinations, or a destination with no URL.
+- Messages can be added, removed, reordered and expanded, up to 10. Each can target several destinations.
+- **The toggle on each row** switches that message on or off. New messages start off.
+- **Cooldown** — 3 seconds by default, per message. The same message never sends automatically twice within 5 seconds.
+- **Send automatically when** and **Only in these sessions** — see [Automatic Messages](#automatic-messages).
+- **Warnings** indicate missing text, missing destinations, or a destination with no URL.
 
 **General tab**
 
-- **Plugin enabled** — the master switch. Stops every send, including test sends, without unloading the plugin.
-- **Automatic messages enabled** — silences every trigger while leaving your button messages alone.
-- **Allow during replays / while spectating** — both off by default.
-- **Sender prefix** — puts your name in front of each message, e.g. `[John] Pitting this lap`.
+- **Plugin enabled** — the master switch, at the top of the panel. Stops all sending, including test sends, without removing the plugin from SimHub.
+- **Automatic messages enabled** — stops automatic messages while button-triggered messages continue to work.
+- **Also send automatic messages during replays** / **while spectating** — both off by default.
+- **Prefix every message with my name** — adds the **Sender name** in front of each message, for example `[John] Pitting this lap`.
 
 **For dashboards**
 
 - Properties: `LastSendStatus`, `LastSendMessage`, `TriggerArmed`, `SessionKind`, `LastTriggerMatched`, `IRacingRawActive` (all prefixed `RaceNotifierPlugin.`).
-- Events: `RaceNotifierPlugin.MessageSent` and `MessageFailed` — hook these up to SimHub sounds or LEDs.
+- Events: `RaceNotifierPlugin.MessageSent` and `RaceNotifierPlugin.MessageFailed`, for use with SimHub sounds or LEDs.
 
-Failed sends are retried once automatically.
+A send that fails because of a network or server error is retried once. A rejected send is not retried; an invalid or deleted webhook URL fails immediately, and the reason is written to the log.
 
 ## Troubleshooting
 
-If an automatic message isn't arriving, put these on a SimHub dashboard:
+The following dashboard properties report what the plugin is doing:
 
-| Property | Tells you |
+| Property | Reports |
 | --- | --- |
-| `TriggerArmed` | Whether the plugin has a reading to compare against yet |
-| `SessionKind` | Which bucket you're in: Practice, Qualifying, Race or Other |
-| `LastTriggerMatched` | The last trigger that matched, and which message. It may still have been dropped afterwards — check `LastSendStatus` too |
-| `IRacingRawActive` | Whether the iRacing-only flags are available |
+| `RaceNotifierPlugin.TriggerArmed` | Whether a baseline reading has been established yet |
+| `RaceNotifierPlugin.SessionKind` | The current session bucket: Practice, Qualifying, Race or Other |
+| `RaceNotifierPlugin.LastTriggerMatched` | The last trigger to match, and its message. The send may still have been dropped afterwards — check `LastSendStatus` as well |
+| `RaceNotifierPlugin.IRacingRawActive` | Whether the iRacing-only flags are available |
 
-`SimHub\Logs\SimHub.txt` has a line for every send, and for every send that was skipped and why.
+`SimHub\Logs\SimHub.txt` records button presses, matched triggers, sends, and dropped sends with the reason — such as the message being off, on cooldown, or having no destination.
 
-The most common cause is the session filter: new messages are **Race only**, so they stay silent in practice until you tick **Practice**.
+The two most common causes of a message not sending:
+
+- **The message is switched off.** New messages start that way.
+- **The session filter.** New messages are **Race only** and stay silent in practice until **Practice** is ticked. This is not logged; check `SessionKind` on a dashboard instead.
 
 ## Security
 
-Webhook URLs are secrets — anyone holding one can post to that channel.
+Webhook URLs are secrets. Anyone holding one can post to that channel.
 
-SimHub keeps them in `SimHub\PluginsData\Common`, outside this repository. Never commit one.
+SimHub stores them in `SimHub\PluginsData\Common`, outside this repository. They must never be committed.
 
 ## Build From Source
 
-For developers.
+This section covers building the plugin from source.
 
-You'll need SimHub on Windows, the .NET Framework 4.8 runtime, and Visual Studio Build Tools 2022 with the **.NET desktop build tools** workload.
+Requirements: SimHub on Windows, and Visual Studio Build Tools 2022 with the **.NET desktop build tools** workload, which includes MSBuild and the .NET Framework 4.8 targeting pack.
 
-Point `SIMHUB_INSTALL_PATH` at your SimHub folder, keeping the trailing backslash:
+Point `SIMHUB_INSTALL_PATH` at the SimHub folder, keeping the trailing backslash:
 
 ```text
 C:\Program Files (x86)\SimHub\
 ```
 
-Then build from the repo root:
+Build from the repo root:
 
 ```powershell
 & "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe" `
   RaceNotifier.sln /p:Configuration=Release
 ```
 
-The post-build step copies the DLL and PDB into SimHub for you.
+The post-build step copies the DLL and PDB into the SimHub folder.
 
 > [!NOTE]
-> **Close SimHub first.** While it's running it holds `RaceNotifier.dll` open, so the copy fails with `Sharing violation` — and you carry on testing the old build without noticing.
+> **Close SimHub before building.** While SimHub is running it holds `RaceNotifier.dll` open. The copy then fails with `Sharing violation` and the installed plugin is left unchanged.
 
 ### Running the tests
 
@@ -226,17 +228,17 @@ The post-build step copies the DLL and PDB into SimHub for you.
 dotnet test RaceNotifier.Tests
 ```
 
-No SimHub install or running sim required. `RaceNotifier.Tests` links the `Telemetry\` and `Settings\` sources instead of referencing the plugin project, so it builds without WPF or SimHub — which also makes the boundary self-enforcing: if anything in those folders picks up a SimHub, GameReaderCommon, iRacingSDK or WPF dependency, the test project stops compiling.
+No SimHub installation or running sim is required. `RaceNotifier.Tests` links the `Telemetry\` and `Settings\` sources rather than referencing the plugin project, so it builds without WPF or SimHub. This also enforces the boundary: adding a SimHub, GameReaderCommon, iRacingSDK or WPF dependency to either folder breaks the test build.
 
 ### Project docs
 
-- [CHANGELOG.md](CHANGELOG.md) — what changed in each release.
-- [docs/architecture.md](docs/architecture.md) — how it fits together, the threading rules, and the trigger-engine invariants. Read this before touching the trigger logic.
-- [docs/telemetry-coverage.md](docs/telemetry-coverage.md) — what SimHub's telemetry does and doesn't give us, and the quirks we found on a real rig.
-- [tools/SmokeTest](tools/SmokeTest) — covers the settings panel and the real send path, which the unit tests deliberately don't.
+- [CHANGELOG.md](CHANGELOG.md) — changes in each release.
+- [docs/architecture.md](docs/architecture.md) — structure, threading rules, and trigger-engine invariants. Required reading before changing the trigger logic.
+- [docs/telemetry-coverage.md](docs/telemetry-coverage.md) — what SimHub's telemetry provides, what it omits, and sim-specific behaviour that affects the triggers.
+- [tools/SmokeTest](tools/SmokeTest) — covers the settings panel and the live send path, which are outside the unit tests' scope.
 
 ## Roadmap
 
-- More automatic triggers — iRacing exposes 25 flag states, including red, waving yellow, debris and repair.
+- Additional automatic triggers — iRacing exposes 25 flag states, including red, waving yellow, debris and repair.
 - Optional sound presets when a message sends.
-- More telemetry variables, such as fuel.
+- Additional telemetry variables, such as fuel.
