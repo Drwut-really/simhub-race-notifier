@@ -142,9 +142,33 @@ only — `enum.ToString()` allocates on every call.
 
 1. `dotnet test RaceNotifier.Tests`
 2. `tools/SmokeTest` for anything touching the settings UI or the send path.
-3. The rig, for anything touching telemetry semantics.
+3. **The sim rig — a hard gate. See below.**
 
 Steps 1 and 2 cannot tell you whether the values arriving from a given sim mean what you think.
 Telemetry is read from local shared memory, so it only exists on the machine running the sim — it
 cannot be observed from the dev box. Watch `SimHub\Logs\SimHub.txt` and the `TriggerArmed`,
 `SessionKind`, `LastTriggerMatched` and `IRacingRawActive` dashboard properties there.
+
+### No code merges to `main` without a rig test
+
+**This is a hard blocker, not a preference.** Any change to code that runs inside SimHub — anything
+under `RaceNotifier/`, including UI code-behind — must be live-tested on the sim rig before it merges
+to `main`. Documentation-only changes are exempt; a change touching both is gated by its code part.
+
+Build, test, review and push the branch freely. What is gated is the merge, and anything downstream
+of it. Deploy to the rig, hand over a concrete checklist of what to do and what should happen, then
+**wait for the result** — do not merge assuming it will pass. Never deploy while the user is racing.
+
+The reason is empirical. The v0.2.0 trigger work reached `main`-ready with 158 passing unit tests, a
+smoke harness covering the settings panel and the real send path, and a clean adversarial review. The
+rig then found three bugs in one session that none of that could catch, because each depended on how
+iRacing actually reports state:
+
+- Getting into the car raised a real `IsInPitLane` `0 → 1` edge, so every session opened by
+  announcing a pit stop to the team.
+- "Reset to pits" did the same, and the pre-reset speed lingered a frame or two, so a speed check
+  alone did not catch it.
+- `{flag}` rendered `none` for a meatball, because iRacing sets `Flag_Orange` while leaving
+  `Flag_Name` blank — the trigger fired while the message said nothing was happening.
+
+Local tests prove our logic is self-consistent. Only the rig proves the telemetry means what we think.
