@@ -58,10 +58,18 @@ namespace RaceNotifier.Telemetry
         /// </summary>
         public int InPitBox { get; }
 
+        /// <summary>
+        /// StatusDataBase.CurrentLap — discrete, and monotonic within a session, so a rise is a
+        /// completed lap. The lap-completed trigger is an edge on this, not on BestLapTime: the
+        /// session best only moves when a lap is also the fastest, and the game may report a 0
+        /// or absent last-lap time for an unclean lap without stopping the lap counter.
+        /// </summary>
+        public int CurrentLap { get; }
+
         public TriggerState(bool gameRunning, Guid sessionId, string sessionTypeName,
                             SessionKind session, bool isReplay, bool isSpectating,
                             int flagBits, int inPitLane, TimeSpan bestLapTime, double speedKmh,
-                            int inPitBox)
+                            int inPitBox, int currentLap)
         {
             SpeedKmh = speedKmh;
             InPitBox = inPitBox;
@@ -74,6 +82,7 @@ namespace RaceNotifier.Telemetry
             FlagBits = flagBits;
             InPitLane = inPitLane;
             BestLapTime = bestLapTime;
+            CurrentLap = currentLap;
         }
 
         public bool HasFlag(FlagKind kind)

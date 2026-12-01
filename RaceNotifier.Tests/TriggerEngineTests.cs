@@ -37,7 +37,8 @@ namespace RaceNotifier.Tests
             bool isReplay = false,
             bool isSpectating = false,
             double speedKmh = 120,
-            int inPitBox = 0)
+            int inPitBox = 0,
+            int currentLap = 1)
         {
             return new TriggerState(
                 true,
@@ -50,7 +51,8 @@ namespace RaceNotifier.Tests
                 inPitLane,
                 bestLap == null ? TimeSpan.Zero : TimeSpan.Parse(bestLap),
                 speedKmh,
-                inPitBox);
+                inPitBox,
+                currentLap);
         }
 
         private static TriggerPlan Plan(params Preset[] presets)
@@ -694,6 +696,114 @@ namespace RaceNotifier.Tests
             Arm(plan, State(bestLap: "1.00:00:00"));
 
             Assert.Equal(0, Tick(State(bestLap: "0:01:32.456"), plan));
+        }
+
+        // ---------- lap completed ----------
+
+        [Fact]
+        public void FirstSample_MidRaceLapCount_DoesNotFire()
+        {
+            // You load into a session already in progress, so the counter is already high on the
+            // very first sample. None of those laps were completed by us watching.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+
+            Assert.Equal(0, Tick(State(currentLap: 23), plan));
+        }
+
+        [Fact]
+        public void CompletingALap_Fires()
+        {
+            var plan = Plan(Rule(3, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 4));
+
+            Assert.Equal(1, Tick(State(currentLap: 5), plan));
+            Assert.Equal(3, _fired[0]);
+        }
+
+        [Fact]
+        public void LapCounterUnchanged_FiresNothing()
+        {
+            // The whole point of an edge: the counter only moves at the line, so every other
+            // sample of the lap is a no-op. Mirrors the flag rule — fire on the change, not the state.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 4));
+
+            Assert.Equal(0, Tick(State(currentLap: 4), plan));
+            Assert.Equal(0, Tick(State(currentLap: 4), plan));
+        }
+
+        [Fact]
+        public void EachCompletedLap_FiresAgain()
+        {
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 1));
+
+            Assert.Equal(1, Tick(State(currentLap: 2), plan));
+            Assert.Equal(1, Tick(State(currentLap: 3), plan));
+        }
+
+        [Fact]
+        public void LapCounterRewinds_DoesNotFire()
+        {
+            // Shouldn't happen within a session, but a reader that rewinds the counter (restart,
+            // warp-back) must not be read as a completed lap. The rewind re-baselines silently,
+            // and re-advancing past the same number afterwards is just the counter recovering.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 12));
+
+            Assert.Equal(0, Tick(State(currentLap: 11), plan));
+        }
+
+        [Fact]
+        public void MultiLapJump_FiresOnce()
+        {
+            // Crossing the line after a long disconnect can advance the counter by several laps
+            // at once. It is still one crossing observed, so it sends one message.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 1));
+
+            Assert.Equal(1, Tick(State(currentLap: 6), plan));
+        }
+
+        [Fact]
+        public void LapCompleted_FiresEvenWhenTheLapTimeIsMissing()
+        {
+            // The lap counter is the source of truth, not BestLapTime: an unclean or out lap can
+            // complete without the game recording a usable time. The message's {laptime} will
+            // render "--" in that case, but the lap itself still happened.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(currentLap: 1));
+
+            Assert.Equal(1, Tick(State(bestLap: null, currentLap: 2), plan));
+        }
+
+        [Fact]
+        public void LapCountFromAnotherSession_DoesNotFire()
+        {
+            // Covered generically by re-arming on a session change, but worth pinning: joining a
+            // race already on lap 30 must not announce lap 30 as newly completed.
+            var plan = Plan(Rule(1, TriggerKind.LapCompleted));
+            Arm(plan, State(session: SessionA, currentLap: 1));
+
+            Assert.Equal(0, Tick(State(session: SessionB, currentLap: 30), plan));
+        }
+
+        /// <summary>And for the lap-counter baseline — same contract as flags, pit and best lap.</summary>
+        [Fact]
+        public void SuppressedLapEdge_IsNotReplayedWhenTheGateOpens()
+        {
+            var off = new RaceNotifierSettings { AutoMessagesEnabled = false };
+            off.Presets.Add(Rule(1, TriggerKind.LapCompleted));
+            var suppressed = TriggerPlan.Build(off);
+
+            var on = new RaceNotifierSettings { AutoMessagesEnabled = true };
+            on.Presets.Add(Rule(1, TriggerKind.LapCompleted));
+            var allowed = TriggerPlan.Build(on);
+
+            Arm(suppressed, State(currentLap: 7));
+            Assert.Equal(0, Tick(State(currentLap: 8), suppressed));
+
+            Assert.Equal(0, Tick(State(currentLap: 8), allowed));
         }
 
         // ---------- global gates ----------

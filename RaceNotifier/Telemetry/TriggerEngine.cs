@@ -32,6 +32,7 @@ namespace RaceNotifier.Telemetry
         private string _sessionType = "";
         private int _prevFlagBits;
         private TimeSpan _prevBestLap;
+        private int _prevCurrentLap;
 
         // Pit debounce: _pitStable is the settled value edges are measured against; _pitCandidate
         // is the value currently trying to become settled.
@@ -109,10 +110,17 @@ namespace RaceNotifier.Telemetry
                                 && IsUsableLap(_prevBestLap)
                                 && state.BestLapTime < _prevBestLap;
 
+            // A rise in the lap number is a completed lap. Deliberately ">" and not "!=": if a
+            // reader ever rewinds the counter mid-session (restart, warp-back), that is not a lap
+            // you completed, so it updates the baseline silently instead of firing. A jump of
+            // several laps (crossing the line after a long disconnect) still counts as one.
+            bool lapCompleted = state.CurrentLap > _prevCurrentLap;
+
             // Advance the baseline BEFORE the gates below. An edge that happens while sends are
             // suppressed (replay, spectating, automatic messages off) must be consumed here, or it
             // would fire the moment the gate opens and report something long past.
             _prevFlagBits = state.FlagBits;
+            _prevCurrentLap = state.CurrentLap;
 
             // Keep the last USABLE best. A transient 0 or sentinel would otherwise poison the
             // baseline, and because an improvement requires a usable previous best, the next
@@ -125,7 +133,7 @@ namespace RaceNotifier.Telemetry
             if (plan == null || !plan.AutoMessagesEnabled) return 0;
             if (state.IsReplay && !plan.AllowDuringReplay) return 0;
             if (state.IsSpectating && !plan.AllowWhileSpectating) return 0;
-            if (flagRises == 0 && !enteringPit && !leavingPit && !bestImproved) return 0;
+            if (flagRises == 0 && !enteringPit && !leavingPit && !bestImproved && !lapCompleted) return 0;
 
             var rules = plan.Rules;
             for (int i = 0; i < rules.Count; i++)
@@ -148,6 +156,9 @@ namespace RaceNotifier.Telemetry
                     case TriggerKind.FastestLap:
                         match = bestImproved;
                         break;
+                    case TriggerKind.LapCompleted:
+                        match = lapCompleted;
+                        break;
                     default:
                         match = false; // ButtonOnly never reaches here, but never fire on a value we don't know
                         break;
@@ -166,6 +177,7 @@ namespace RaceNotifier.Telemetry
             _sessionType = state.SessionTypeName;
             _prevFlagBits = state.FlagBits;
             _prevBestLap = state.BestLapTime;
+            _prevCurrentLap = state.CurrentLap;
 
             // Treat the current pit value as already settled, so the first real change still needs
             // a full debounce window rather than firing off a half-observed transition.

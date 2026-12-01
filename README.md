@@ -71,6 +71,7 @@ Any message can be given a trigger instead of, or as well as, a button. Expand i
 | **I enter the pit lane** | The car crosses into the pit lane |
 | **I leave the pit lane** | The car rejoins the track |
 | **I beat my best lap** | A lap beats the driver's own session best |
+| **I complete a lap** | The lap counter advances — even when the game records no lap time for that lap |
 
 A triggered message keeps working on its bound button, and must be switched on like any other message.
 
@@ -83,6 +84,10 @@ These rules prevent unintended sends:
 - **A reset or tow to the pits does not count either.** A reset places the car directly in its box, whereas driving in passes through the pit lane first, which is how the two are distinguished.
 - **Pit exit always counts**, including the first time the car leaves its box in a session.
 - **A personal best requires an earlier lap to beat.** The first timed lap of a session does not send.
+- **A lap-completed message fires on the lap counter, not on the lap time.** Some games report no
+  time for an unclean lap or an out lap, so `{laptime}` can render `--` in a lap-completed message.
+  Use this trigger rather than a SimHub-side event bound to the send action — SimHub's event can run
+  before the plugin has seen the new lap, which sends the *previous* lap's time.
 - **The same message will not send automatically twice within 5 seconds**, even if its cooldown is lower. This prevents a fluctuating value from flooding the channel.
 - **New messages are set to Race only.** To test in a practice session, tick **Practice** first.
 
