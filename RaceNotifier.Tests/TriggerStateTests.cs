@@ -109,11 +109,12 @@ namespace RaceNotifier.Tests
             int inPitLane = 0,
             System.TimeSpan bestLapTime = default(System.TimeSpan),
             double speedKmh = 0,
-            int inPitBox = 0)
+            int inPitBox = 0,
+            int currentLap = 1)
         {
             return new TriggerState(true, sessionId, sessionTypeName, session,
                                     isReplay, isSpectating, flagBits, inPitLane, bestLapTime,
-                                    speedKmh, inPitBox);
+                                    speedKmh, inPitBox, currentLap);
         }
     }
 }

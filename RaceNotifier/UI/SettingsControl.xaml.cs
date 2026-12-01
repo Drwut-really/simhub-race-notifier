@@ -370,7 +370,7 @@ namespace RaceNotifier.UI
         private static readonly TriggerKind[] TriggerOrder =
         {
             TriggerKind.ButtonOnly, TriggerKind.Flag, TriggerKind.EnteringPit,
-            TriggerKind.LeavingPit, TriggerKind.FastestLap
+            TriggerKind.LeavingPit, TriggerKind.FastestLap, TriggerKind.LapCompleted
         };
 
         private static readonly string[] TriggerLabels =
@@ -379,7 +379,8 @@ namespace RaceNotifier.UI
             "A flag comes out",
             "I enter the pit lane",
             "I leave the pit lane",
-            "I beat my best lap"
+            "I beat my best lap",
+            "I complete a lap"
         };
 
         private static readonly FlagKind[] FlagOrder =

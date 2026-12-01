@@ -13,7 +13,14 @@ namespace RaceNotifier.Settings
         Flag = 1,
         EnteringPit = 2,
         LeavingPit = 3,
-        FastestLap = 4
+        FastestLap = 4,
+
+        /// <summary>
+        /// The current lap number increased. Fires once per lap completed, on the same data tick
+        /// that saw the change — unlike a SimHub-side event bound to SendMessage, which can run
+        /// before this plugin's DataUpdate and render {laptime} from the PREVIOUS lap.
+        /// </summary>
+        LapCompleted = 5
     }
 
     /// <summary>

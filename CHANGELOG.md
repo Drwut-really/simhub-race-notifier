@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+**"I complete a lap" trigger.** A message can now send itself every time the lap counter advances —
+including laps the game records no time for, where `{laptime}` renders `--`. The trigger edges on
+`CurrentLap` rather than the lap time, and fires on the same telemetry tick that observed the new
+lap count, so a message can no longer carry the *previous* lap's time the way a SimHub-side event
+bound to the send action could.
+
 ## v0.2.0 — Automatic messages
 
 Messages can now **send themselves** from telemetry. Everything below is additive: a settings file

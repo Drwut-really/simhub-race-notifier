@@ -64,6 +64,23 @@ specific game's raw data (see next section); others aren't exposed at all.
   box", a teleport lands in both at once.
 - These two are why `TriggerState` carries `SpeedKmh` and `InPitBox` at all.
 
+### Lap counting (and why the lap-completed trigger does not trust LastLapTime)
+
+- **`LastLapTime` can be 0 long after laps have been driven.** Observed from the driver's seat: the
+  value stays absent/zero until a *clean* timed lap is recorded, so an early message built on it
+  renders `--` even though laps were completed. The lap counter, by contrast, advances on every
+  line crossing regardless of whether the game recorded a usable time.
+- **The `LapCompleted` trigger therefore edges on `CurrentLap`, not on any timing field.** The lap
+  number is the source of truth for "a lap happened"; `{laptime}` independently renders whatever
+  the game reported, `--` included. A rewind of the counter is treated as baseline recovery, not a
+  completed lap; a multi-lap jump after a disconnect fires once.
+- **Out-laps count.** iRacing's lap counter advances on the first line crossing after leaving the
+  pits, so a lap-completed message can fire for an out lap with no recorded time.
+- **Do not wire lap announcements through a SimHub-side event bound to `SendMessageN`.** Such an
+  action can run before this plugin's `DataUpdate` has seen the crossing, so `{laptime}` renders
+  the PREVIOUS lap (or nothing). The plugin's own trigger fires on the same data tick that observed
+  the new lap count, so trigger and variables can never disagree.
+
 ### Other notable gaps
 - **Weather:** only air & road temperature. No rain/precipitation, track wetness %, wind, humidity,
   air pressure, grip/rubber level, or forecast.
