@@ -81,6 +81,20 @@ specific game's raw data (see next section); others aren't exposed at all.
   the PREVIOUS lap (or nothing). The plugin's own trigger fires on the same data tick that observed
   the new lap count, so trigger and variables can never disagree.
 
+### Fuel / energy (to verify on the rig)
+
+- **`Fuel` is a float in liters for combustion cars**, and `FuelPercent` is 0-100 of the tank. What
+  the normalized layer reports for *energy* cars (where the "tank" is a battery) is not yet
+  confirmed — if iRacing's electric content maps energy into `Fuel`/`FuelPercent`, `{fuel}` and
+  `{fuelpercent}` cover it unchanged; if not, they will read 0 and need a raw-data adapter. This is
+  exactly the kind of assumption steps 1-2 cannot catch.
+- **`FuelUnit` exists in the normalized layer** but is not consumed: `{fuel}` renders the bare
+  number and the message author supplies the unit in text. Wiring `FuelUnit` in would mean
+  formatting per-game units — added only if the rig shows it matters.
+- **`EstimatedFuelRemaingLaps`** (sic — the typo is SimHub's) is a natural next variable for
+  strategy messages ("{fuellaps} laps of fuel left"). It is continuous too, so it would follow the
+  same quantize-before-snapshot rule.
+
 ### Other notable gaps
 - **Weather:** only air & road temperature. No rain/precipitation, track wetness %, wind, humidity,
   air pressure, grip/rubber level, or forecast.
@@ -145,10 +159,16 @@ are left as written). The list is the single source in `RaceNotifier/Telemetry/V
 | `{lap}` | current lap number (`0` when the game isn't running) | `StatusDataBase.CurrentLap` |
 | `{position}` | current race position (`0` when the game isn't running) | `StatusDataBase.Position` |
 | `{laptime}` | last lap time as `m:ss.fff` (`--` before a lap is completed) | `StatusDataBase.LastLapTime` |
+| `{fuel}` | fuel/energy remaining, one decimal, e.g. `12.3` (in the unit the game reports; `--` before the game is running) | `StatusDataBase.Fuel`, quantized to 0.1 |
+| `{fuelpercent}` | fuel/energy remaining as a whole percent of the tank, e.g. `47` | `StatusDataBase.FuelPercent`, quantized to 1% |
 
 Every variable source must be a **discrete** value. `TelemetrySnapshot` is only reallocated when one
-of its fields changes, so a continuously-varying source (`CurrentLapTime`, speed, fuel) would make
-the ~60 Hz `DataUpdate` allocate on every tick. Adding one means rethinking that, not just adding a row.
+of its fields changes, so a continuously-varying source (`CurrentLapTime`, speed, raw fuel) would make
+the ~60 Hz `DataUpdate` allocate on every tick. Fuel is the exception that proves the rule: it is
+**quantized before it reaches the snapshot** — 0.1 L steps for `{fuel}`, whole-percent steps for
+`{fuelpercent}` — so the quantized values change only a few times a second at worst and the
+change-detector still gates reallocation. The quantization lives in `DataUpdate`; a raw fuel value
+must never be stored on `TelemetrySnapshot`.
 
 Adding a native variable is one `VariableEntry` row in the catalog — it appears in both the message
 substitution and the settings-UI variables block automatically.

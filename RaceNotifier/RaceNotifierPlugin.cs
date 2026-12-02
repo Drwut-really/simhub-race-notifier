@@ -181,12 +181,20 @@ namespace RaceNotifier
                 }
             }
 
-            // --- 2. Variable snapshot. Every field is discrete (flags / lap / position / last lap),
-            //        so this still allocates only when a value actually changed.
+            // --- 2. Variable snapshot. Every field is discrete (flags / lap / position / last lap /
+            //        quantized fuel), so this still allocates only when a value actually changed.
             string flag = running ? (d.Flag_Name ?? "") : "";
             int lap = running ? d.CurrentLap : 0;
             int position = running ? d.Position : 0;
             TimeSpan lastLap = running ? d.LastLapTime : TimeSpan.Zero;
+
+            // Fuel is the one continuous source on the snapshot, so it is QUANTIZED before it gets
+            // anywhere near the change detector: 0.1 L and whole-percent steps. A car burns a few
+            // liters per lap, so the quantized values change a few times a second at worst — the
+            // ~60 Hz path still allocates only on a real change, never per tick. Do not store a
+            // raw fuel value on TelemetrySnapshot; see its doc comment and telemetry-coverage.md.
+            double fuel = running ? Math.Round(d.Fuel, 1) : 0.0;
+            int fuelPercent = running ? (int)Math.Round(d.FuelPercent) : 0;
 
             var current = _telemetry;
             if (current.GameRunning != running
@@ -194,9 +202,11 @@ namespace RaceNotifier
                 || current.Position != position
                 || current.LastLapTime != lastLap
                 || current.FlagBits != flagBits
-                || !string.Equals(current.FlagName, flag, StringComparison.Ordinal))
+                || !string.Equals(current.FlagName, flag, StringComparison.Ordinal)
+                || current.Fuel != fuel
+                || current.FuelPercent != fuelPercent)
             {
-                _telemetry = new TelemetrySnapshot(running, flag, lap, position, lastLap, flagBits);
+                _telemetry = new TelemetrySnapshot(running, flag, lap, position, lastLap, flagBits, fuel, fuelPercent);
             }
 
             // --- 3. Trigger edges. TriggerState is a struct, so this allocates nothing per tick.

@@ -4,6 +4,11 @@
 
 ### Added
 
+**Two new message variables: `{fuel}` and `{fuelpercent}`** — fuel or energy remaining, one decimal
+(e.g. `12.3`, in the unit the game reports) and as a whole percent of the tank (e.g. `47`). Both
+show `--` before the game is running. Fuel is quantized to 0.1 L / 1% before it reaches the message
+snapshot, so the continuous value cannot turn the ~60 Hz telemetry path into an allocator.
+
 **"I complete a lap" trigger.** A message can now send itself every time the lap counter advances —
 including laps the game records no time for, where `{laptime}` renders `--`. The trigger edges on
 `CurrentLap` rather than the lap time, and fires on the same telemetry tick that observed the new

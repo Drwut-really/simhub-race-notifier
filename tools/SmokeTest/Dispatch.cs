@@ -33,7 +33,7 @@ internal static class Dispatch
         try
         {
             var settings = BuildSettings();
-            var telemetry = new TelemetrySnapshot(true, "Yellow", 12, 4, TimeSpan.Parse("0:01:32.456"), 0);
+            var telemetry = new TelemetrySnapshot(true, "Yellow", 12, 4, TimeSpan.Parse("0:01:32.456"), 0, 12.3, 47);
 
             using (var dispatcher = new NotificationDispatcher(() => settings, () => telemetry))
             {

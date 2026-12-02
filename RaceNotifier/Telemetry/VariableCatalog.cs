@@ -52,6 +52,18 @@ namespace RaceNotifier.Telemetry
                 "laptime",
                 "your last lap time, e.g. 1:32.456 (\"--\" before you complete a lap)",
                 s => FormatLapTime(s.GameRunning ? s.LastLapTime : TimeSpan.Zero)),
+
+            new VariableEntry(
+                "fuel",
+                "fuel or energy remaining, e.g. 12.3 (in the unit the game reports; \"--\" before the game is running)",
+                s => s.GameRunning ? FormatFuel(s.Fuel) : "--"),
+
+            new VariableEntry(
+                "fuelpercent",
+                "fuel or energy remaining as a whole percent of the tank, e.g. 47 (\"--\" before the game is running)",
+                s => s.GameRunning
+                    ? s.FuelPercent.ToString(CultureInfo.InvariantCulture)
+                    : "--"),
         };
 
         /// <summary>
@@ -84,6 +96,19 @@ namespace RaceNotifier.Telemetry
                 CultureInfo.InvariantCulture,
                 "{0}:{1:00}.{2:000}",
                 totalMinutes, lap.Seconds, lap.Milliseconds);
+        }
+
+        /// <summary>
+        /// Formats fuel as one decimal, invariant culture so a decimal-comma locale cannot produce
+        /// "12,3". A reader glitch reporting a negative value is clamped — an empty tank is 0, and
+        /// a negative number in a team message would just be confusing.
+        /// </summary>
+        private static string FormatFuel(double fuel)
+        {
+            if (fuel < 0)
+                fuel = 0;
+
+            return fuel.ToString("0.0", CultureInfo.InvariantCulture);
         }
 
         // Array.AsReadOnly wraps the array in a ReadOnlyCollection, so callers can't cast back and mutate.

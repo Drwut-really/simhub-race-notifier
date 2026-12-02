@@ -124,6 +124,8 @@ Variables can be placed anywhere in a message and are filled in as it sends.
 | `{lap}` | The current lap number. |
 | `{position}` | The current race position. |
 | `{laptime}` | The last lap time, for example `1:32.456`. Shows `--` until a lap is completed. |
+| `{fuel}` | Fuel or energy remaining, one decimal, for example `12.3` — in the unit the game reports (liters for combustion cars). Shows `--` before the game is running. |
+| `{fuelpercent}` | Fuel or energy remaining as a whole percent of the tank, for example `47`. Shows `--` before the game is running. |
 
 For example, `PB! {laptime} on lap {lap}, P{position}` sends as `PB! 1:32.456 on lap 12, P4`.
 

@@ -11,10 +11,11 @@ namespace RaceNotifier.Tests
     {
         private static TelemetrySnapshot Running(
             string flag = "Green", int lap = 1, int position = 1, string lastLap = null,
-            int flagBits = 0)
+            int flagBits = 0, double fuel = 12.3, int fuelPercent = 47)
         {
             return new TelemetrySnapshot(true, flag, lap, position,
-                lastLap == null ? TimeSpan.Zero : TimeSpan.Parse(lastLap), flagBits);
+                lastLap == null ? TimeSpan.Zero : TimeSpan.Parse(lastLap), flagBits,
+                fuel, fuelPercent);
         }
 
         private static int Bits(params FlagKind[] flags)
@@ -91,8 +92,59 @@ namespace RaceNotifier.Tests
         {
             var snap = Running(flag: "Yellow", lap: 12, position: 4, lastLap: "0:01:32.456");
 
-            Assert.Equal("Yellow, lap 12, P4, 1:32.456",
-                Render("{flag}, lap {lap}, P{position}, {laptime}", snap));
+            Assert.Equal("Yellow, lap 12, P4, 1:32.456, 12.3, 47",
+                Render("{flag}, lap {lap}, P{position}, {laptime}, {fuel}, {fuelpercent}", snap));
+        }
+
+        // ---------- fuel / energy ----------
+
+        [Fact]
+        public void Fuel_RendersOneDecimal()
+        {
+            Assert.Equal("12.3", Render("{fuel}", Running(fuel: 12.3)));
+        }
+
+        [Fact]
+        public void Fuel_UsesInvariantCulture()
+        {
+            // Same rule as {laptime}: a decimal-comma locale must not produce "12,3".
+            var original = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("de-DE");
+                Assert.Equal("12.3", Render("{fuel}", Running(fuel: 12.3)));
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = original;
+            }
+        }
+
+        [Fact]
+        public void Fuel_AnEmptyTank_RendersZeroNotAPlaceholder()
+        {
+            // 0 is a REAL value here (the tank is empty), unlike LastLapTime where 0 means "no lap
+            // yet". Only "game not running" renders the placeholder.
+            Assert.Equal("0.0", Render("{fuel}", Running(fuel: 0)));
+        }
+
+        [Fact]
+        public void Fuel_ANegativeReading_IsClampedToZero()
+        {
+            // A reader glitch should not put "-0.3" in a team message.
+            Assert.Equal("0.0", Render("{fuel}", Running(fuel: -0.3)));
+        }
+
+        [Fact]
+        public void FuelPercent_RendersWholePercent()
+        {
+            Assert.Equal("47", Render("{fuelpercent}", Running(fuelPercent: 47)));
+        }
+
+        [Fact]
+        public void Fuel_GameNotRunning_RendersAPlaceholder()
+        {
+            Assert.Equal("-- --", Render("{fuel} {fuelpercent}", TelemetrySnapshot.Empty));
         }
 
         // ---------- {flag} falls back to the individual flag bits ----------
@@ -146,7 +198,7 @@ namespace RaceNotifier.Tests
         [Fact]
         public void Flag_NotRunning_IsNoneEvenWithStaleBits()
         {
-            var stopped = new TelemetrySnapshot(false, "", 0, 0, TimeSpan.Zero, Bits(FlagKind.Yellow));
+            var stopped = new TelemetrySnapshot(false, "", 0, 0, TimeSpan.Zero, Bits(FlagKind.Yellow), 0, 0);
             Assert.Equal("none", Render("{flag}", stopped));
         }
 
@@ -163,7 +215,9 @@ namespace RaceNotifier.Tests
         [Fact]
         public void UnknownToken_IsLeftExactlyAsWritten()
         {
-            Assert.Equal("{fuel}", Render("{fuel}", Running()));
+            // {fuel} used to be the example unknown token — it is a real variable now, so pin the
+            // behavior with something that must never become one.
+            Assert.Equal("{nosuchvar}", Render("{nosuchvar}", Running()));
         }
 
         [Fact]
@@ -204,9 +258,9 @@ namespace RaceNotifier.Tests
         }
 
         [Fact]
-        public void CatalogListsTheFourSupportedVariables()
+        public void CatalogListsTheSixSupportedVariables()
         {
-            Assert.Equal(4, VariableCatalog.Entries.Count);
+            Assert.Equal(6, VariableCatalog.Entries.Count);
         }
     }
 }
